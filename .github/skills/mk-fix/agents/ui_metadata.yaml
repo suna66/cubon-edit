@@ -1,0 +1,4 @@
+interface:
+  display_name: "MK Fix"
+  short_description: "Investigate bugs and coordinate safe fix workflows"
+  brand_color: "#D97706"

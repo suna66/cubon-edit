@@ -1,0 +1,2 @@
+# Decision management
+Use `decisions.md` for project coordination decisions and pointers to open questions in specifications or design. Decision IDs: `DEC-0001`; statuses: open/decided/deferred/canceled. Include question, options, recommendation (clearly marked as a proposal), source, related task IDs, and confirmed outcome when available. Do not duplicate authoritative specification decisions or design ADRs. Suggest updating the original document through mk-spec or mk-design when necessary.

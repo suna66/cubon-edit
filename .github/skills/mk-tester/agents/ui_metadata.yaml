@@ -1,0 +1,3 @@
+interface:
+  display_name: "MK Tester"
+  short_description: "Execute mk-qa Web and HTTP API cases with evidence-backed results"

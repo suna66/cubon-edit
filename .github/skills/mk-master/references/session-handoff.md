@@ -1,0 +1,2 @@
+# Session handoff
+Trigger only on an explicit session-ending or handoff request. Re-read backlog and available work evidence. Summarize verified completed items, active tasks, blockers, decisions needed, and next recommended steps. Update `current.md` with IDs and links rather than duplicating code or design content. On next session, validate the summary against backlog and Git before presenting it as current. AI-derived follow-up tasks remain proposals until approved.

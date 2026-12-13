@@ -1,0 +1,2 @@
+# Project status
+Read the current authoritative backlog for every status query. Count actual TASK headings and statuses, not Epic headings or summary text. Report focus, in-progress work, blockers, open decisions, and up to three next-action suggestions. Use current.md for session context only and verify stale claims. Do not infer completion from commits or fabricate counts, deadlines, or percentages. If data is missing, say which data is unavailable.

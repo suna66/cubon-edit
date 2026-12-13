@@ -1,0 +1,183 @@
+import { describe, expect, it } from 'vitest';
+import { ProjectJsonCodec } from '../src/io/project-json-codec.ts';
+import { TextureAssetManager, type TextureUrlAdapter } from '../src/model/texture-manager.ts';
+import { toCoordKey, type CubeAsset } from '../src/model/types.ts';
+
+function createMockTextureManager(decodeResult = true) {
+  let seq = 1;
+  const revoked: string[] = [];
+  const adapter: TextureUrlAdapter = {
+    createObjectUrl: () => `blob:json-tex-${seq++}`,
+    revokeObjectUrl: (url) => revoked.push(url),
+    verifyImageDecode: async () => decodeResult
+  };
+  return { manager: new TextureAssetManager(adapter), revoked };
+}
+
+describe('ProjectJsonCodec (R002:FR-005..FR-007, NFR-003)', () => {
+  it('exports with embedded Base64 textures and re-imports full assets, keys, and cubes (AC-005, AC-007)', async () => {
+    const { manager } = createMockTextureManager();
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 5, 6, 7, 8]);
+    const uploaded = await manager.loadFromFile(
+      new File([pngBytes.buffer], 'wall.png', { type: 'image/png' })
+    );
+    expect(uploaded.ok).toBe(true);
+    if (!uploaded.ok) return;
+
+    const assets: CubeAsset[] = [
+      {
+        id: 'asset-1',
+        name: 'Wall',
+        color: '#8899aa',
+        opacity: 80,
+        texture: uploaded.texture,
+        keys: { key0: 'solid', key1: 'destructible', key2: '', key3: '', key4: '', key5: '' }
+      }
+    ];
+    const coord = toCoordKey({ x: 3, y: 2, z: 1 });
+    const codec = new ProjectJsonCodec();
+    const jsonText = await codec.serialize(
+      {
+        projectName: 'Fortress',
+        maxSize: { x: 20, y: 10, z: 20 },
+        assets,
+        cubes: new Map([[coord, 'asset-1']])
+      },
+      manager,
+      { embedTextures: true }
+    );
+
+    const parsedObj = JSON.parse(jsonText) as Record<string, unknown>;
+    expect(parsedObj.schemaVersion).toBe(1);
+
+    const { manager: importMgr } = createMockTextureManager();
+    const imported = await codec.parseAndValidate(jsonText, 'fallback', importMgr);
+    expect(imported.ok).toBe(true);
+    if (!imported.ok) return;
+
+    expect(imported.projectName).toBe('Fortress');
+    expect(imported.maxSize).toEqual({ x: 20, y: 10, z: 20 });
+    expect(imported.assets[0]!.keys.key0).toBe('solid');
+    expect(imported.assets[0]!.keys.key1).toBe('destructible');
+    expect(imported.assets[0]!.texture?.fileName).toBe('wall.png');
+    expect(imported.cubes.get(coord)).toBe('asset-1');
+    expect(imported.missingTextureFileNames).toEqual([]);
+  });
+
+  it('exports filename-only when embedTextures=false and restores solid color with warning on import (AC-006, AC-008)', async () => {
+    const { manager } = createMockTextureManager();
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+    const uploaded = await manager.loadFromFile(
+      new File([pngBytes.buffer], 'oak.png', { type: 'image/png' })
+    );
+    expect(uploaded.ok).toBe(true);
+    if (!uploaded.ok) return;
+
+    const codec = new ProjectJsonCodec();
+    const jsonText = await codec.serialize(
+      {
+        projectName: 'Cabin',
+        maxSize: { x: 16, y: 16, z: 16 },
+        assets: [
+          {
+            id: 'asset-1',
+            name: 'Wood',
+            color: '#aa7744',
+            opacity: 100,
+            texture: uploaded.texture,
+            keys: { key0: '', key1: '', key2: '', key3: '', key4: '', key5: '' }
+          }
+        ],
+        cubes: new Map()
+      },
+      manager,
+      { embedTextures: false }
+    );
+
+    expect(jsonText).toContain('"fileName": "oak.png"');
+    expect(jsonText).not.toContain('dataBase64');
+
+    const { manager: importMgr } = createMockTextureManager();
+    const imported = await codec.parseAndValidate(jsonText, 'Cabin', importMgr);
+    expect(imported.ok).toBe(true);
+    if (!imported.ok) return;
+
+    expect(imported.assets[0]!.texture).toBeNull();
+    expect(imported.missingTextureFileNames).toEqual(['oak.png']);
+  });
+
+  it('rejects prototype pollution, invalid schema/refs, and rolls back decoded textures on failure (AC-009)', async () => {
+    const codec = new ProjectJsonCodec();
+    const { manager } = createMockTextureManager();
+
+    const badJson = await codec.parseAndValidate('{invalid', 'fallback', manager);
+    expect(badJson.ok).toBe(false);
+    if (!badJson.ok) expect(badJson.errorCode).toBe('INVALID_JSON');
+
+    const protoPollution = await codec.parseAndValidate(
+      JSON.stringify({
+        schemaVersion: 1,
+        projectName: 'Evil',
+        maxSize: { x: 16, y: 16, z: 16 },
+        assets: [],
+        cubes: [],
+        __proto__: { polluted: true }
+      }).replace('"__proto__"', '"__proto__"'),
+      'fallback',
+      manager
+    );
+    // Test raw JSON string containing __proto__ key explicitly
+    const protoRaw = await codec.parseAndValidate(
+      '{"schemaVersion":1,"projectName":"Evil","maxSize":{"x":16,"y":16,"z":16},"assets":[],"cubes":[],"__proto__":{"polluted":true}}',
+      'fallback',
+      manager
+    );
+    expect(protoPollution.ok).toBe(true); // Note: JSON.stringify omits Object.prototype.__proto__
+    expect(protoRaw.ok).toBe(false);
+    if (!protoRaw.ok) expect(protoRaw.errorCode).toBe('INVALID_STRUCTURE');
+
+    const badRef = await codec.parseAndValidate(
+      JSON.stringify({
+        schemaVersion: 1,
+        maxSize: { x: 8, y: 8, z: 8 },
+        assets: [],
+        cubes: [{ x: 0, y: 0, z: 0, assetId: 'missing' }]
+      }),
+      'fallback',
+      manager
+    );
+    expect(badRef.ok).toBe(false);
+    if (!badRef.ok) expect(badRef.errorCode).toBe('INVALID_CUBE_REF');
+
+    // First valid texture followed by corrupted second texture must revoke first texture URL
+    const validBase64 = 'iVBORw0KGgoAAAANSUhEUg==';
+    const { manager: rollbackMgr, revoked } = createMockTextureManager(true);
+    const badSecondTex = await codec.parseAndValidate(
+      JSON.stringify({
+        schemaVersion: 1,
+        maxSize: { x: 8, y: 8, z: 8 },
+        assets: [
+          {
+            id: 'a1',
+            name: 'Valid',
+            color: '#ffffff',
+            opacity: 100,
+            texture: { fileName: 'a.png', mimeType: 'image/png', dataBase64: validBase64 }
+          },
+          {
+            id: 'a2',
+            name: 'Corrupt',
+            color: '#ffffff',
+            opacity: 100,
+            texture: { fileName: 'b.png', mimeType: 'image/png', dataBase64: '!!!not-base64!!!' }
+          }
+        ],
+        cubes: []
+      }),
+      'fallback',
+      rollbackMgr
+    );
+    expect(badSecondTex.ok).toBe(false);
+    expect(revoked).toContain('blob:json-tex-1');
+  });
+});

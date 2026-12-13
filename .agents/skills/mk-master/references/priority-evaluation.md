@@ -1,0 +1,2 @@
+# Priority evaluation
+Recommend up to three actionable tasks using: user goals, value, urgency, dependency-unblocking effect, risks of delay, effort, readiness, current focus, and available time. Explain tradeoffs and what evidence supports each recommendation. A blocked critical task may require an investigation or decision before implementation. Do not pretend numerical scoring is objective; do not assign new official priority values without user approval. Distinguish the stored Priority field from a temporary recommendation.

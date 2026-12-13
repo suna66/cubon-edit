@@ -1,0 +1,3 @@
+interface:
+  display_name: "MK Master"
+  short_description: "Manage Markdown project tasks, dependencies, priorities, decisions, and handoffs"

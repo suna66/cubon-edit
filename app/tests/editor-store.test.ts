@@ -1,0 +1,227 @@
+import { describe, expect, it, vi } from 'vitest';
+import { EditorStore } from '../src/core/editor-store.ts';
+import { BatchCubeChangeCommand } from '../src/core/commands.ts';
+import { TextureAssetManager, type TextureUrlAdapter } from '../src/model/texture-manager.ts';
+import { MAX_ASSET_KEY_LENGTH, toCoordKey } from '../src/model/types.ts';
+
+function createMockTextureManager() {
+  let seq = 1;
+  const revoked: string[] = [];
+  const adapter: TextureUrlAdapter = {
+    createObjectUrl: () => `blob:mock-${seq++}`,
+    revokeObjectUrl: (url) => revoked.push(url),
+    verifyImageDecode: async () => true
+  };
+  return { manager: new TextureAssetManager(adapter), revoked };
+}
+
+describe('EditorStore', () => {
+  it('initializes with default 16x16x16 project and one selected asset (AC-001)', () => {
+    const { manager } = createMockTextureManager();
+    const store = new EditorStore(manager);
+    const snap = store.getSnapshot();
+
+    expect(snap.maxSize).toEqual({ x: 16, y: 16, z: 16 });
+    expect(snap.assets).toHaveLength(1);
+    expect(snap.selectedAssetId).toBe(snap.assets[0]!.id);
+    expect(snap.cubes.size).toBe(0);
+    expect(snap.canUndo).toBe(false);
+    expect(snap.canRedo).toBe(false);
+    // Reference stability required by React useSyncExternalStore
+    expect(store.getSnapshot()).toBe(snap);
+  });
+
+  it('creates new project for valid dimensions and rejects invalid sizes (AC-002, AC-003)', () => {
+    const { manager } = createMockTextureManager();
+    const store = new EditorStore(manager);
+
+    const invalid = store.createNewProject({ x: 0, y: 65, z: 1.5 });
+    expect(invalid.ok).toBe(false);
+    if (!invalid.ok) {
+      expect(invalid.errors.x).toBeDefined();
+      expect(invalid.errors.y).toBeDefined();
+      expect(invalid.errors.z).toBeDefined();
+    }
+    expect(store.getSnapshot().maxSize).toEqual({ x: 16, y: 16, z: 16 });
+
+    const valid = store.createNewProject({ x: 32, y: 16, z: 64 });
+    expect(valid.ok).toBe(true);
+    expect(store.getSnapshot().maxSize).toEqual({ x: 32, y: 16, z: 64 });
+  });
+
+  it('adds, updates, and deletes in-use assets with cascaded cube removal and undo/redo (AC-008, AC-009, AC-016)', () => {
+    const { manager } = createMockTextureManager();
+    const store = new EditorStore(manager);
+    const secondId = store.addAsset();
+    store.selectAsset(secondId);
+
+    store.updateAsset(secondId, { color: 'FF00AA', opacity: 150, name: 'Glass' });
+    const updated = store.getSelectedAsset();
+    expect(updated?.color).toBe('#ff00aa');
+    expect(updated?.opacity).toBe(100);
+    expect(updated?.name).toBe('Glass');
+
+    const c1 = { x: 1, y: 0, z: 2 };
+    store.executeCommand(
+      new BatchCubeChangeCommand('Place', [
+        { key: toCoordKey(c1), coord: c1, prevAssetId: null, nextAssetId: secondId }
+      ])
+    );
+    expect(store.countCubesUsingAsset(secondId)).toBe(1);
+
+    store.deleteAsset(secondId);
+    expect(store.getSnapshot().assets.some((a) => a.id === secondId)).toBe(false);
+    expect(store.getSnapshot().cubes.has(toCoordKey(c1))).toBe(false);
+
+    expect(store.undo()).toBe(true);
+    expect(store.getSnapshot().assets.some((a) => a.id === secondId)).toBe(true);
+    expect(store.getSnapshot().cubes.get(toCoordKey(c1))).toBe(secondId);
+
+    expect(store.redo()).toBe(true);
+    expect(store.getSnapshot().assets.some((a) => a.id === secondId)).toBe(false);
+    expect(store.getSnapshot().cubes.has(toCoordKey(c1))).toBe(false);
+  });
+
+  it('evicts oldest undo commands beyond 50 entries and disposes them', () => {
+    const { manager } = createMockTextureManager();
+    const store = new EditorStore(manager);
+    const firstDispose = vi.fn();
+
+    for (let i = 0; i < 51; i += 1) {
+      store.executeCommand({
+        label: `cmd-${i}`,
+        execute: () => ({
+          cubeDiffs: [],
+          assetsChanged: false,
+          materialChangedAssetIds: [],
+          removedAssetIds: []
+        }),
+        undo: () => ({
+          cubeDiffs: [],
+          assetsChanged: false,
+          materialChangedAssetIds: [],
+          removedAssetIds: []
+        }),
+        dispose: i === 0 ? firstDispose : undefined
+      });
+    }
+
+    expect(firstDispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('initializes and updates custom keys (key0-key5) with sanitization and undo/redo (FR-016, AC-018)', () => {
+    const { manager } = createMockTextureManager();
+    const store = new EditorStore(manager);
+    const asset = store.getSelectedAsset()!;
+
+    expect(asset.keys).toEqual({
+      key0: '',
+      key1: '',
+      key2: '',
+      key3: '',
+      key4: '',
+      key5: ''
+    });
+
+    const longValue = `${'a'.repeat(120)}\n${'b'.repeat(20)}`;
+    store.updateAsset(asset.id, {
+      keys: {
+        key0: 'ground',
+        key3: longValue,
+        key5: 'walkable'
+      }
+    });
+
+    const updated = store.getSelectedAsset()!;
+    expect(updated.keys.key0).toBe('ground');
+    expect(updated.keys.key1).toBe('');
+    expect(updated.keys.key3.length).toBe(MAX_ASSET_KEY_LENGTH);
+    expect(updated.keys.key3.includes('\n')).toBe(false);
+    expect(updated.keys.key5).toBe('walkable');
+    expect(store.getSnapshot().canUndo).toBe(true);
+
+    // Mutating the returned object must not mutate internal store state
+    updated.keys.key0 = 'tampered';
+    expect(store.getSelectedAsset()!.keys.key0).toBe('ground');
+
+    // No-op update should not push another undo entry
+    store.updateAsset(asset.id, { keys: { key0: 'ground' } });
+    expect(store.undo()).toBe(true);
+    expect(store.getSelectedAsset()!.keys.key0).toBe('');
+    expect(store.getSnapshot().canUndo).toBe(false);
+
+    // Redo restores custom keys
+    expect(store.redo()).toBe(true);
+    expect(store.getSelectedAsset()!.keys.key0).toBe('ground');
+    expect(store.getSelectedAsset()!.keys.key5).toBe('walkable');
+
+    // Empty string is allowed to clear a key
+    store.updateAsset(asset.id, { keys: { key0: '' } });
+    expect(store.getSelectedAsset()!.keys.key0).toBe('');
+
+    // Delete + undo preserves custom keys on the restored asset
+    const secondId = store.addAsset();
+    store.updateAsset(secondId, { keys: { key2: 'hazard' } });
+    store.deleteAsset(secondId);
+    expect(store.undo()).toBe(true);
+    const restored = store.getSnapshot().assets.find((a) => a.id === secondId)!;
+    expect(restored.keys.key2).toBe('hazard');
+  });
+
+  it('tracks isDirty across edits, undo back to saved state, loadProject, and detached storage (CHG-0004)', () => {
+    const { manager, revoked } = createMockTextureManager();
+    const store = new EditorStore(manager);
+
+    expect(store.getSnapshot().projectId).toBeNull();
+    expect(store.getSnapshot().projectName).toBe('Untitled');
+    expect(store.isDirty()).toBe(false);
+
+    // Executing a command marks project dirty; undoing back to saved state clears isDirty
+    const assetId = store.getSelectedAsset()!.id;
+    store.updateAsset(assetId, { name: 'Stone' });
+    expect(store.isDirty()).toBe(true);
+    expect(store.undo()).toBe(true);
+    expect(store.isDirty()).toBe(false);
+
+    // Save marks current state clean and assigns projectId/name
+    store.updateAsset(assetId, { name: 'Brick' });
+    store.markSaved('proj-123', 'Castle Level', '2026-12-13T00:00:00.000Z');
+    expect(store.isDirty()).toBe(false);
+    expect(store.getSnapshot().projectId).toBe('proj-123');
+    expect(store.getSnapshot().projectName).toBe('Castle Level');
+
+    // Editing after save sets dirty; undoing past saved state into another branch stays dirty
+    expect(store.undo()).toBe(true);
+    expect(store.isDirty()).toBe(true);
+    store.updateAsset(assetId, { name: 'Different Branch' });
+    expect(store.isDirty()).toBe(true);
+
+    // Loading a project clears history and releases old project textures safely
+    store.loadProject({
+      meta: { id: 'proj-999', name: 'Dungeon', updatedAt: '2026-12-13T01:00:00.000Z' },
+      maxSize: { x: 8, y: 8, z: 8 },
+      assets: [
+        {
+          id: 'asset-5',
+          name: 'Floor',
+          color: '#223344',
+          opacity: 100,
+          texture: null,
+          keys: { key0: 'floor', key1: '', key2: '', key3: '', key4: '', key5: '' }
+        }
+      ],
+      cubes: new Map([[toCoordKey({ x: 0, y: 0, z: 0 }), 'asset-5']])
+    });
+
+    expect(revoked).toEqual([]);
+    expect(store.getSnapshot().canUndo).toBe(false);
+    expect(store.getSnapshot().canRedo).toBe(false);
+    expect(store.getSnapshot().projectName).toBe('Dungeon');
+    expect(store.isDirty()).toBe(false);
+
+    // Deleting current saved project from OPFS detaches it into unsaved memory state
+    store.markDetachedFromStorage();
+    expect(store.getSnapshot().projectId).toBeNull();
+    expect(store.isDirty()).toBe(true);
+  });
+});

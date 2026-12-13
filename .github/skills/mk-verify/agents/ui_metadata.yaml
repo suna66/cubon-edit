@@ -1,0 +1,3 @@
+interface:
+  display_name: "MK Verify"
+  short_description: "Check consistency and traceability across software development artifacts"

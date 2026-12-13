@@ -1,0 +1,4 @@
+interface:
+  display_name: "MK QA"
+  short_description: "Design and maintain QA test scenarios and coverage"
+  brand_color: "#2563EB"

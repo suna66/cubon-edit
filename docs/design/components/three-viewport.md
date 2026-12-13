@@ -1,0 +1,68 @@
+# コンポーネント設計: 3Dビューポート (Three.js Viewport)
+
+## DES-COMP-004 Three.js WebGPU レンダラ・シーン・マテリアル同期 (ThreeViewport)
+Requirement IDs or labels: `FR-004`, `FR-005`, `FR-009`, `FR-010`, `FR-013`, `FR-014`, `NFR-001`, `NFR-003`, `R002:FR-001`, `R002:FR-003`
+
+### Responsibilities
+- Three.js スタンドアロンインスタンス（`three/webgpu` の `WebGPURenderer`、`PerspectiveCamera`、`Scene`、`OrbitControls` カスタマイズ）の非同期初期化とリサイズ追従（`React Three Fiber` は使用しない）。
+- 配置済みキューブの効率的な描画（アセット単位 `InstancedMesh` とマテリアル共有）。
+- 1unit厚みを持つ立体3Dグリッド層・外周強調フレーム・プロジェクト外枠バウンディングボックス・ホバーセルハイライト・座標軸ギズモの描画。
+- ポインタ位置からのグリッド面レイキャストおよび配置済みキューブへのレイキャスト（Eraser の現在グリッド層制限含む）。
+
+### Interfaces and dependencies
+```ts
+export interface ThreeViewport {
+  mount(container: HTMLElement): Promise<boolean>;
+  dispose(): void;
+  setProjectSize(size: GridSize): void;
+  syncGrid(grid: ActiveGridState, maxSize: GridSize): void;
+  applyCubeDiff(diffs: readonly CubeDiff[], assetsMap: ReadonlyMap<AssetId, CubeAsset>): void;
+  rebuildAllCubes(cubes: ReadonlyMap<CoordKey, AssetId>, assetsMap: ReadonlyMap<AssetId, CubeAsset>): void;
+  syncAssetMaterial(asset: CubeAsset): void;
+  removeAssetMesh(assetId: AssetId): void;
+  setActiveTool(tool: ToolType): void;
+  captureThumbnail(size?: number): Promise<Blob | null>; // default 64x64 PNG for OPFS project list (R002:FR-001, FR-003)
+}
+```
+- **依存**: `three/webgpu`（`WebGPURenderer` による WebGPU 優先＋WebGL2 自動フォールバック）、`OrbitControls`、`ToolEngine` (`DES-COMP-002`)、`ProjectData` の読み取り契約 (`DES-DATA-001`, `DES-DATA-002`)。
+
+### Processing and state
+1. **非同期初期化と React StrictMode 耐性**:
+   - `mount()` 内で `new THREE.WebGPURenderer({ antialias: true })` を生成し、`await renderer.init()` を完了させてからキャンバスを `container` へ追加・`OrbitControls` 初期化・描画ループを開始する。
+   - React 開発時の `<StrictMode>` 二重マウント／即座のアンマウントに備え、`disposed` フラグを保持する。`await renderer.init()` 完了時点で既に `dispose()` 済みならキャンバスを DOM へ追加せず `renderer.dispose()` して早期終了する。
+2. **カメラ・コントロール設定 (`FR-014`)**:
+   - `OrbitControls` の `mouseButtons` を設計通りにカスタマイズする：
+     - `MIDDLE`: `THREE.MOUSE.ROTATE`（`Shift` 押下時は一時的に `THREE.MOUSE.PAN`）
+     - `RIGHT`: `THREE.MOUSE.PAN`
+     - `LEFT`: 無効（`Alt` キー押下中のみ一時的に `THREE.MOUSE.ROTATE` を有効化してトラックパッド利用者を支援し、通常左ドラッグは `controls.enabled = false` にしてツール専用とする）。
+   - `enableDamping = true`（滑らかな回転・減速）、`minDistance = 2`、`maxDistance = max(maxSize) * 4.5` 程度に設定し、プロジェクト変更時はカメラ注視点を `(maxX/2, maxY/2, maxZ/2)` へ初期化する。
+3. **アセット別 `InstancedMesh` 管理とマテリアル共有 (`FR-009`, `NFR-001`)**:
+   - 各 `CubeAsset` につき1つの `THREE.MeshStandardMaterial` と1つの `THREE.InstancedMesh`（共有 `BoxGeometry(1, 1, 1)`）を保持する。
+   - **座標とインスタンスの双方向マッピング**:
+     - `coords: CoordKey[]` と `coordToLocation: Map<CoordKey, { assetId: AssetId; instanceId: number }>` を維持する。
+     - キューブ削除時は `InstancedMesh` の最終インスタンスを空きスロットへスワップ移動して `count--` する swap-remove（計算量 `O(1)`）を行い、全再構築を避ける。
+     - インスタンス数が現在バッファ容量（初期256）を超えた場合のみ、容量を2倍にした新しい `InstancedMesh` を確保して差し替える。
+   - **マテリアル更新 (`FR-009`)**:
+     - `syncAssetMaterial(asset)` 呼び出し時、該当アセットの `MeshStandardMaterial` に対して `color.set(asset.color)`、`opacity = asset.opacity / 100`、`transparent = asset.opacity < 100`、`depthWrite = asset.opacity === 100`、`map = loadedTexture | null` を設定し `needsUpdate = true` とする。
+     - 半透明オブジェクト（`opacity < 100`）は `mesh.renderOrder = 1` とし、不透明キューブ（`renderOrder = 0`）の後に描画させる。
+     - テクスチャには `THREE.SRGBColorSpace` とピクセルアート調キューブも鮮明に見えるよう `magFilter = THREE.NearestFilter` を適用する。
+4. **立体3Dグリッド層・外枠・ホバー表示 (`FR-004`, `FR-005`, `FR-006`)**:
+   - 選択中の `activePlane`（`XZ` / `XY` / `YZ`）と `offset` に基づき、現在層 `[clampedOffset, clampedOffset + 1]` を表現する **1unit厚みの立体3Dグリッド** を描画する：
+     - 底面（`clampedOffset`）と上面（`clampedOffset + 1`）の両方に1unit格子線を描き、すべての格子交点を1unit長の垂直エッジで結んで1×1×1セルの立体構造を単一 `THREE.LineSegments`（`vertexColors: true`）で表現する。
+     - アクティブ層の外周ボックス（`EdgesGeometry`）をアクセント色（`#6495f9`）の `THREE.LineSegments` で強調描画する。
+     - レイキャスト用不可視プレーン（`PlaneGeometry`、側面サイズ順は `YZ` 面のみ `(sizeV, sizeU)` として縦横逆転を防止）は立体セル中央 `clampedOffset + 0.5` に配置する。
+   - プロジェクト全体サイズを示すワイヤーフレーム枠（`EdgesGeometry`）を常時表示する。
+   - マウスホバー中のセルには半透明ハイライトボックスを表示する（Brush=青、Bucket=緑、Pick=黄、Eraser=現在グリッド層上の配置済みキューブのみ赤表示・層外は非表示）。
+5. **レイキャスト分離 (`FR-010`, `FR-013`)**:
+   - **Brush / Bucket 用**: アクティブグリッドの不可視 `PlaneGeometry` メッシュのみに対してレイキャストを実行し、`0 <= u < maxU && 0 <= v < maxV` 内のセル座標を返す。これにより、既にキューブが存在するセル上でも正確に上書き対象座標を取得できる。
+   - **Eraser / Pick 用**: 全 `InstancedMesh` に対してレイキャストを実行し、最も手前のヒット結果の `(object, instanceId)` から `coordToLocation` を引いて正確な配置済みキューブ座標 `hitCubeCoord` を取得する（`Eraser` 適用は `DES-COMP-002` およびホバー判定にて現在グリッド層上に限定）。
+6. **座標軸ギズモ**:
+   - ビューポート右下にオーバーレイカメラで `X (Red) / Y (Green) / Z (Blue)` 軸ギズモを描画する。`WebGPURenderer` のビューポート／シザー原点は左上（Top-Left, Y-down）であるため、`y = height - sizePx - padding` を指定する。
+7. **サムネイルキャプチャ (`captureThumbnail(size = 64)`)**:
+   - プロジェクト保存時およびインポート後の OPFS 登録時に、現在の3Dシーン（グリッド・ホバープレビュー・ギズモを一時非表示または含めない構成も選択可）を `renderer.render(scene, camera)` で直前描画し、メインキャンバスからオフスクリーン `HTMLCanvasElement`（`64×64`、アスペクト比を維持した中央クロップ縮小）へ転写して `canvas.toBlob(..., 'image/png')` で PNG `Blob` を生成する。
+   - レンダラ未初期化・破棄済み、または WebGPU 制約等で `toBlob` が `null` / 例外となった場合は保存全体を失敗させず `null` を返し、プロジェクト一覧ダイアログ側でフォールバックプレースホルダを表示する。
+
+### Errors and edge cases
+- `WebGPURenderer` 生成または `await renderer.init()` で例外が発生した場合（WebGPU・WebGL2 双方無効環境）は、キャンバス領域に英語エラーバナー（`"WebGPU / WebGL is not supported or is disabled in your browser."`）を表示し、アプリ全体のクラッシュを防止する。
+- ブラウザリサイズ時は `ResizeObserver` で中央3Dレベル表示エリアのコンテナサイズ変化を検知し、`camera.aspect` と `renderer.setSize` を更新する。
+- `dispose()` 時は `disposed = true` を設定し、すべての Geometry / Material / Texture / Renderer / ResizeObserver を明示的に破棄しGPUメモリリークを防ぐ。

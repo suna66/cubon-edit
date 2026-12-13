@@ -1,0 +1,2 @@
+# Change impact and derived tasks
+Read relevant requirements, designs, code, Git evidence, and existing tasks. Consider API, database, UI, persistence compatibility, migrations, tests, and documentation as appropriate. Do not invent impacts not supported by project context. Label candidates Required, Conditional, Recommended, or Optional; distinguish observed facts from hypotheses. Deduplicate against backlog. Provide rationale, affected source IDs and dependencies. **Wait for approval before registering AI-generated tasks.** Do not reproduce mk-design's change history.
