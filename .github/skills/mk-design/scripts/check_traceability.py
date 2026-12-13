@@ -5,8 +5,8 @@ import re
 import sys
 from pathlib import Path
 
-DES = re.compile(r'^#{1,6}\s+(DES-[A-Z][A-Z0-9]*-\d{3,})\b', re.M)
-TOKEN = re.compile(r'\bDES-[A-Z][A-Z0-9]*-\d{3,}\b')
+DES = re.compile(r'^#{1,6}\s+(DES-[A-Z][A-Z0-9]*-(?:[A-Z][A-Z0-9]{1,5})?\d{3,})\b', re.M)
+TOKEN = re.compile(r'\bDES-[A-Z][A-Z0-9]*-(?:[A-Z][A-Z0-9]{1,5})?\d{3,}\b')
 
 def check(root):
     design = root / 'docs' / 'design'

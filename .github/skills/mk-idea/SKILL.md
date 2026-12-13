@@ -23,7 +23,7 @@ Help the user think, not merely generate a list. Follow the user's language (nor
 ## Persist at meaningful checkpoints
 - Save after substantial discussion, a major decision or direction change, explicit save request, and explicit end-of-session request ("今日はここまで"). Do not promise saving after an abrupt disconnect.
 - Maintain `README.md`, `ideas.md`, `decisions.md`, `questions.md`, and `sessions/YYYY-MM-DD-NN.md` using [persistence guide](references/persistence-guide.md) and [templates](assets/templates/README.md).
-- Keep stable IDEA-001 / DEC-001 IDs; append decision reversals rather than erasing history. Never silently overwrite user edits. Update detail files and session before README; check consistency.
+- Keep stable IDEA-001 / DEC-001 IDs and `sessions/YYYY-MM-DD-NN.md` filenames (when `<project-root>/.developer` sets `prefix=<PREFIX>`, prepend `<PREFIX>` directly before the numeric sequence, e.g., `IDEA-<PREFIX>001`, `DEC-<PREFIX>001`, `sessions/YYYY-MM-DD-<PREFIX>01.md`; if multi-developer mode is enabled without `.developer`, ask for the prefix first—see `references/artifact-dictionary.md`); append decision reversals rather than erasing history. Never silently overwrite user edits. Update detail files and session before README; check consistency.
 - Keep chat focused on ideas; briefly report what was saved instead of dumping full documents. Say "saved" only after successful writes.
 - Do not store passwords, secrets, or unnecessary personal data; abstract sensitive details.
 

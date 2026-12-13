@@ -12,7 +12,7 @@ Turn vague ideas into traceable, testable specifications without inventing decis
 ## Language and output rules
 - Write ALL user-facing responses, questions, and generated specification content in Japanese, unless the user explicitly requests another language.
 - Use the Japanese section titles in [references/spec-template.md](references/spec-template.md).
-- Keep stable identifiers such as FR-001, NFR-001, UC-001, AC-001, Q-001 in ASCII.
+- Keep stable identifiers such as FR-001, NFR-001, UC-001, AC-001, Q-001 in ASCII (when `<project-root>/.developer` sets `prefix=<PREFIX>`, prepend `<PREFIX>` directly before the numeric portion on new IDs, e.g., `FR-<PREFIX>001`; if multi-developer mode is enabled without `.developer`, ask for the prefix first—see `references/artifact-dictionary.md`).
 - Preserve the original user's initial request verbatim in the `元要求` section. Do not translate or rewrite it.
 - Distinguish `[確定]` (confirmed), `[提案]` (recommended, not approved), and `[未決定]` (requires decision). Do not turn proposals or assumptions into confirmed requirements.
 - Maintain loose coupling: do not insert filesystem-path links from generated specifications to `docs/design/`, `docs/qa/`, or `docs/issues/`; refer to related concepts by stable IDs or descriptive labels.

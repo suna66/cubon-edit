@@ -37,6 +37,6 @@ Execute existing `mk-qa` test cases **in the current session**, not by generatin
 - `SKIPPED`: explicitly excluded from the run; record reason.
 - `INCONCLUSIVE`: executed but evidence or expected behavior is insufficient for a verdict.
 - For `Needs clarification`, block when ambiguity prevents safe execution; if already executed but impossible to judge, mark inconclusive. `Confirmed` is not evidence of execution.
-- Allocate the next unused `RUN-NNNN` directory under `docs/qa/executions/`; preserve existing runs. Write `report.md` and permitted `evidence/` only. Use [assets/report-template.md](assets/report-template.md) as a starting template.
+- Allocate the next unused `RUN-NNNN` directory under `docs/qa/executions/` (or `RUN-<PREFIX>NNNN` when `<project-root>/.developer` sets `prefix=<PREFIX>`; if multi-developer mode is enabled without `.developer`, ask for the prefix first—see `references/artifact-dictionary.md`); preserve existing runs. Write `report.md` and permitted `evidence/` only. Use [assets/report-template.md](assets/report-template.md) as a starting template.
 - Preserve original attempts when rerunning; report attempts and final disposition separately. Never rewrite earlier RUN records to reflect changed QA cases. Distinguish execution coverage from planned coverage.
 - If execution is impossible, still provide an honest BLOCKED report when the project repository and write access are available; otherwise explain why no file was saved.

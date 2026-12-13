@@ -12,7 +12,7 @@ Audit the current project's structure, conventions, Git hygiene, current-file se
 ## Language and output
 - Converse and write the audit report in Japanese by default. Keep internal skill instructions in English.
 - Default project root is the current working directory, unless explicitly specified. Support monorepos and subprojects.
-- Maintain the latest report at `docs/audit/project-audit.md`. Use stable `PAUD-001` IDs for new findings (and preserve any existing `PAUD-` or legacy `AUDIT-` IDs across verification runs). Do not overwrite unrelated existing report content without reconciliation.
+- Maintain the latest report at `docs/audit/project-audit.md`. Use stable `PAUD-001` IDs for new findings (prepending `<PREFIX>` directly before the numeric sequence when `<project-root>/.developer` sets `prefix=<PREFIX>`, e.g., `PAUD-<PREFIX>001`; ask for the prefix first if multi-developer mode is enabled without `.developer`—see `references/artifact-dictionary.md`), and preserve any existing `PAUD-` or legacy `AUDIT-` IDs across verification runs. Do not overwrite unrelated existing report content without reconciliation.
 - Distinguish confirmed findings, suspected findings, and unverified conditions. Record checks actually executed and checks skipped or unavailable. Zero detections never proves absence of secrets.
 - Do not claim to have inspected the repository when filesystem access is unavailable; ask for relevant project files or give a clearly limited review.
 - When referencing outputs from other `mk-*` skills, consult [references/artifact-dictionary.md](references/artifact-dictionary.md) (project `AGENTS.md` overrides defaults).

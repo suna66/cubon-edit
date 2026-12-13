@@ -10,7 +10,7 @@
 - `git status --short` identifies worktree changes; `git ls-files` identifies tracked paths; `git ls-files --others --exclude-standard` identifies nonignored untracked paths.
 - `git check-ignore -v --no-index <path>` can explain ignore rules, including for tracked paths. Avoid passing actual secret values as arguments.
 - `.gitignore` does not untrack an already tracked file. Do not execute `git rm --cached` as an automatic secret fix; propose it and request separate approval if relevant.
-- Check common sensitive patterns relevant to the stack: `.env`, private keys, credentials files, cloud service accounts, tokens in configuration, connection strings. Avoid blanket exclusion of safe `.env.example` files.
+- Check common sensitive patterns relevant to the stack: `.env`, private keys, credentials files, cloud service accounts, tokens in configuration, connection strings. Avoid blanket exclusion of safe `.env.example` files. If `.developer` exists, verify it is ignored by `.gitignore` (never committed) and contains only a prefix rather than personal data or secrets.
 
 ## Reporting
 - Never include raw values, exact matched text, full sensitive URLs, reversible hashes or private-key fragments.

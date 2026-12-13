@@ -7,9 +7,9 @@ from collections import defaultdict
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-ID = re.compile(r'^#{1,6}\s+(DES-[A-Z][A-Z0-9]*-\d{3,})\b', re.M)
-REF = re.compile(r'\bDES-[A-Z][A-Z0-9]*-\d{3,}\b')
-CHG = re.compile(r'\bCHG-\d{4,}\b')
+ID = re.compile(r'^#{1,6}\s+(DES-[A-Z][A-Z0-9]*-(?:[A-Z][A-Z0-9]{1,5})?\d{3,})\b', re.M)
+REF = re.compile(r'\bDES-[A-Z][A-Z0-9]*-(?:[A-Z][A-Z0-9]{1,5})?\d{3,}\b')
+CHG = re.compile(r'\bCHG-(?:[A-Z][A-Z0-9]{1,5})?\d{4,}\b')
 LINK = re.compile(r'(?<!!)\[[^\]]*\]\(([^)]+)\)')
 SPEC_PATH = re.compile(r'(?i)(?:\b(?:docs?|specifications?)/spec/|(?:\.\./)+spec/|\b(?:docs?/)?spec/)[^\s)\]`<>]*|(?:\.\./)+specifications?/[^\s)\]`<>]*')
 

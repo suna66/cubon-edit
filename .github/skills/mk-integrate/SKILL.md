@@ -48,7 +48,7 @@ Audit a collaboratively developed repository for **cross-cutting consistency**, 
 ## Reporting rules
 
 - Report prose in the user's language; keep technical names and stable IDs unchanged.
-- Use category IDs `INT-01` through `INT-07` separately from finding IDs `INT-FNNN`. Preserve IDs across reports; allocate the next unused ID for genuinely new findings.
+- Use category IDs `INT-01` through `INT-07` separately from finding IDs `INT-FNNN`. Preserve IDs across reports; allocate the next unused ID for genuinely new findings. Before minting new report filenames (`INT-NNN.md`) or `INT-FNNN` IDs, check `<project-root>/.developer` per `references/artifact-dictionary.md`: when `prefix=<PREFIX>` is active, use `INT-<PREFIX>NNN.md` and `INT-F<PREFIX>NNN` (if multi-developer mode is enabled without `.developer`, ask for the prefix first).
 - Severity: Critical / High / Medium / Low / Info; confidence: High / Medium / Low. A suspicious pattern alone does not justify a high-severity conclusion.
 - The ledger is an **audit finding register**, not the task backlog. Do not change `tasks/` or `issues/`.
 - `Accepted` requires recorded reason, scope, approving person or approval record, and reevaluation condition; record date when known. Never invent an approver or approval.

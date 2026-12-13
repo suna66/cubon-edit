@@ -65,7 +65,7 @@ docs/qa/
 ```
 
 - Keep feature filenames lowercase kebab-case; preserve existing filenames.
-- Use `SC-<AREA>-NNN` for scenario IDs and `TC-<AREA>-NNN` for case IDs. Never reuse retired IDs; retain IDs when the verification intent is unchanged.
+- Use `SC-<AREA>-NNN` for scenario IDs and `TC-<AREA>-NNN` for case IDs (when `<project-root>/.developer` sets `prefix=<PREFIX>`, prepend `<PREFIX>` directly before the numeric portion, e.g., `SC-<AREA>-<PREFIX>001`, `TC-<AREA>-<PREFIX>001`, `QA-REF-<PREFIX>001`, `QA-Q<PREFIX>001`; if multi-developer mode is enabled without `.developer`, ask for the prefix first—see `references/artifact-dictionary.md`). Never reuse retired IDs; retain IDs when the verification intent is unchanged.
 - Prefer upstream requirement IDs. If absent, assign `QA-REF-NNN`, documenting the requirement heading/short description in `coverage.md`; never rewrite the upstream spec to add IDs.
 - Use design states `Confirmed`, `Needs clarification`, `Retired` (or localized equivalents), never execution statuses.
 - In `test-plan.md`, maintain `Questions / Confirmations` with `QA-QNNN` IDs, recommended options, and unresolved status. Do not silently resolve open decisions.

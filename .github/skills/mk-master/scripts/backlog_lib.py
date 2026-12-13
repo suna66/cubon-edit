@@ -2,12 +2,12 @@
 import re
 from pathlib import Path
 
-HEADING = re.compile(r'^## (EPIC|TASK)-(\d{4,})\b([^\n]*)', re.M)
+HEADING = re.compile(r'^## (EPIC|TASK)-((?:[A-Z][A-Z0-9]{1,5})?\d{4,})\b([^\n]*)', re.M)
 FIELD = re.compile(r'^- ([A-Za-z][A-Za-z ]*):\s*(.*?)\s*$', re.M)
 TYPES = {'feature','change','bug','investigation','design','verification','improvement','maintenance'}
 STATUSES = {'inbox','ready','in_progress','blocked','done','canceled'}
 PRIORITIES = {'critical','high','medium','low'}
-REF = re.compile(r'\bTASK-\d{4,}\b')
+REF = re.compile(r'\bTASK-(?:[A-Z][A-Z0-9]{1,5})?\d{4,}\b')
 
 def read_backlog(path):
     text = Path(path).read_text(encoding='utf-8')

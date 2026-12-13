@@ -36,7 +36,7 @@ Verify cross-artifact consistency and traceability using repository evidence. Th
 
 ## Output
 
-- Default path: `docs/verify/VER-<next-available-three-digit-number>.md`. Never overwrite. If numbering cannot be established, use `VER-YYYYMMDD-HHMMSS.md`.
+- Default path: `docs/verify/VER-<next-available-three-digit-number>.md` (or `VER-<PREFIX>NNN.md`, `VER-F<PREFIX>NNN`, `V-R<PREFIX>NNN` when `<project-root>/.developer` sets `prefix=<PREFIX>`; see `references/artifact-dictionary.md`). If multi-developer mode is enabled without `.developer`, ask for the prefix first. Never overwrite. If numbering cannot be established, use `VER-YYYYMMDD-HHMMSS.md`.
 - Respect user-selected report path. If filesystem access is unavailable, deliver the complete report inline and disclose that it was not saved.
 - Use the user's language for report prose, preserving identifiers and code names.
 - Never use the report as a replacement for the authoritative source documents.

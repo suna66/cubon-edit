@@ -30,6 +30,8 @@ The output `AGENTS.md` should be concise, repository-specific, and written in En
 ## Completion and Safety Rules
 - Run relevant build, lint/typecheck, and test checks before reporting completion; state exactly which commands ran, their outcomes, and any skipped checks.
 - Clarify behavior-affecting ambiguities before implementing; do not silently invent requirements.
+- [If multi-developer prefix mode is enabled: Maintain a gitignored `.developer` file (`prefix=<PREFIX>`, 2–6 uppercase alphanumeric chars) at the project root before allocating new `mk-*` sequence filenames or IDs; never commit `.developer` or write personal prefixes into `AGENTS.md`.]
+- [Optional — if `mk-master` milestone reporting is enabled: After substantial milestones (design change, implementation, test execution, review/audit), append a concise `mk-master` handoff summary (IDs, artifact paths, proposed status/task updates) in chat and update `tasks/` only after explicit user approval.]
 - [files or operations requiring extra care, e.g., generated files, migrations, deployments]
 - Avoid unrelated refactors and never expose secrets or credentials.
 ```
@@ -47,5 +49,7 @@ The output `AGENTS.md` should be concise, repository-specific, and written in En
 1. Which package manager should be standard? A: Follow the repository lockfile (recommended) / B: Specify another.
 2. May the agent execute database migrations? A: Prepare migrations but require human approval to execute (recommended) / B: Permit execution in development only.
 3. If tests do not yet exist, what should the agent do? A: Add focused tests when making changes (recommended) / B: Propose a test strategy first.
+4. Will multiple developers generate `mk-*` artifacts concurrently? A: Enable gitignored `.developer` prefix mode (`prefix=<PREFIX>`, format `<PREFIX>NNNN`) and create `.developer` now / B: Keep standard unprefixed sequential IDs.
+5. Should agents append a `mk-master` handoff summary after major work milestones? A: Keep pull-based `mk-master` sync only (default, lower noise) / B: Opt in via `AGENTS.md` to append a short `mk-master` update proposal after milestones (still requires approval before editing `tasks/`).
 
 When the user delegates a decision, including through Japanese expressions meaning "decide for me" or "leave it to you", choose defaults only within the delegated scope and explain the rationale in Japanese.

@@ -45,7 +45,7 @@ Inspect the current repository's dependency security, currency, compatibility an
 - Examine declared licenses, notices, license changes and terms; confirm Enterprise or employee-count restrictions from authoritative license terms where available. Without the supplied company policy, status is `判定保留`.
 
 ### 3. Prioritize and report
-- Use [references/report-template.md](references/report-template.md). Give each new issue a stable `DAUD-001` identifier (preserving any existing `DAUD-` or legacy `AUDIT-` IDs across runs), P0-P3 remediation priority, advisory severity separately, evidence, impact, options, status and confidence.
+- Use [references/report-template.md](references/report-template.md). Give each new issue a stable `DAUD-001` identifier (prepending `<PREFIX>` directly before the numeric sequence when `<project-root>/.developer` sets `prefix=<PREFIX>`, e.g., `DAUD-<PREFIX>001`; ask for the prefix first if multi-developer mode is enabled without `.developer`—see `references/artifact-dictionary.md`, preserving any existing `DAUD-` or legacy `AUDIT-` IDs across runs), P0-P3 remediation priority, advisory severity separately, evidence, impact, options, status and confidence.
 - Explicitly list checks executed, skipped, failed, offline/stale and not applicable. Zero findings is not proof of safety.
 - Include version recommendations only when supported by verified package metadata; otherwise state a required lookup.
 

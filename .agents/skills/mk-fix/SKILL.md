@@ -28,7 +28,7 @@ Interpret "investigate" as Investigate, general bug advice as Plan, and "fix" as
 
 ## Workflow
 
-1. **Resume or create record.** Check `docs/issues/` for the issue ID or equivalent report. Prefer an existing issue ID; otherwise allocate the next unused `BUG-NNN` without overwriting prior records. Read prior investigation and current status before updating.
+1. **Resume or create record.** Check `docs/issues/` for the issue ID or equivalent report. Prefer an existing issue ID; otherwise check `<project-root>/.developer` per `references/artifact-dictionary.md` and allocate the next unused `BUG-NNN` (or `BUG-<PREFIX>NNN` when `prefix=<PREFIX>` is active; if multi-developer mode is enabled without `.developer`, ask for the prefix first) without overwriting prior records. Read prior investigation and current status before updating.
 2. **Characterize the issue.** Record symptoms, expected vs actual behavior, impact/severity, occurrence frequency, environment/version, reproduction steps, and relevant error output (including `mk-tester` failure candidates and evidence under `docs/qa/executions/RUN-NNNN/` when present). Ask for the most diagnostic missing detail only if necessary.
 3. **Establish intended behavior.** Read applicable specifications, designs, `AGENTS.md`, and relevant source. Flag missing or contradictory requirements; a behavior consistent with the specification may be `Not a bug` even if undesirable.
 4. **Form competing hypotheses.** For each plausible cause record supporting evidence, disconfirming evidence, a safe discriminating check, and status. Check logs, stack traces, diffs, configuration, dependencies, state transitions, concurrency, and data paths as relevant.

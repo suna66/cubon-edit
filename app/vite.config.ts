@@ -1,11 +1,21 @@
-import react from '@vitejs/plugin-react';
-import tailwindcss from '@tailwindcss/vite';
-import { defineConfig } from 'vitest/config';
+import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
-  test: {
-    environment: 'node',
-    include: ['tests/**/*.test.{ts,tsx}']
-  }
+    plugins: [react(), tailwindcss()],
+    test: {
+        environment: "node",
+        include: ["tests/**/*.test.{ts,tsx}"],
+    },
+    build: {
+        chunkSizeWarningLimit: 1500,
+        minify: "terser",
+        terserOptions: {
+            compress: {
+                drop_console: true,
+                drop_debugger: true,
+            },
+        },
+    },
 });

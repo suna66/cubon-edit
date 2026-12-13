@@ -36,7 +36,7 @@ Perform an independent, evidence-based review of a bounded change. Report action
 
 ## Report persistence
 
-- Default report path: `docs/review/REV-<next-available-number>.md`, using a three-digit sequential identifier when repository history supports it. Never overwrite an existing report. If numbering cannot be established, use `REV-YYYYMMDD-HHMMSS.md`.
+- Default report path: `docs/review/REV-<next-available-number>.md`, using a three-digit sequential identifier (or `REV-<PREFIX>NNN.md` and `REV-F<PREFIX>NNN` when `<project-root>/.developer` sets `prefix=<PREFIX>`; see `references/artifact-dictionary.md`). If multi-developer mode is enabled without `.developer`, ask for the prefix first. Never overwrite an existing report. If numbering cannot be established, use `REV-YYYYMMDD-HHMMSS.md`.
 - If the user specified a different output path, honor it unless it would overwrite a file without permission.
 - If no filesystem write capability exists, provide the complete report inline and say it was not saved.
 - Follow [references/report-format.md](references/report-format.md). Write reports in the user's language (Japanese by default for Japanese requests); keep technical identifiers intact.
