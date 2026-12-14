@@ -2,6 +2,10 @@
 
 3Dモデリング初心者でも直感的に操作できる、Webベースの3Dキューブ（ボクセル）レベルエディタです。
 
+## Example
+
+https://cubon-edit.dds66.workers.dev/
+
 ## 開発方針（MK DevTeam スキル活用）
 
 このプロジェクトは **MK DevTeam スキル** を利用した開発を行っています。  
