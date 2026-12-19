@@ -9,12 +9,15 @@ STATUSES = {'inbox','ready','in_progress','blocked','done','canceled'}
 PRIORITIES = {'critical','high','medium','low'}
 REF = re.compile(r'\bTASK-(?:[A-Z][A-Z0-9]{1,5})?\d{4,}\b')
 
+H2 = re.compile(r'^##\s', re.M)
+
 def read_backlog(path):
     text = Path(path).read_text(encoding='utf-8')
     matches = list(HEADING.finditer(text))
     entries = []
-    for i, m in enumerate(matches):
-        block = text[m.end():matches[i+1].start() if i+1 < len(matches) else len(text)]
+    for m in matches:
+        next_h2 = H2.search(text, m.end())
+        block = text[m.end():next_h2.start() if next_h2 else len(text)]
         # Only metadata preceding the first level-3 heading is treated as fields.
         metadata = re.split(r'^###\s', block, maxsplit=1, flags=re.M)[0]
         fields = dict(FIELD.findall(metadata))

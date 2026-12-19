@@ -2,7 +2,7 @@
 
 ## Project structure
 - Identify module and directory responsibilities, domain boundaries, naming conventions, tests, generated files and shared utilities.
-- Flag concrete maintainability issues: dependency cycles, unclear ownership, duplicate logic, giant modules, inconsistent naming, fragile cross-layer imports. Cite examples and explain impact.
+- Flag concrete maintainability issues: dependency cycles, unclear ownership, giant modules, or configuration drift. Cite examples and explain impact; route periodic team-wide duplicate-logic, naming-divergence, and overlapping-library audits to `mk-integrate`.
 - Do not enforce a fixed `src/components` or feature-folder architecture on every project. Propose restructures, but obtain separate approval before moves.
 
 ## Coding standards by ecosystem
@@ -14,6 +14,6 @@
 
 ## Configuration, CI and docs
 - Check runtime/toolchain declarations, environment samples, reproducible setup, Git ignore patterns, CI lint/test/type checks, least-privilege permissions, build artifacts, Docker and logging redaction.
-- Compare README, AGENTS.md and docs/spec with actual paths/scripts. Report mismatches, not unsupported guesses.
+- Compare README, AGENTS.md, installed agent rule files (`.github/copilot-instructions.md`, `.github/instructions/`, `.agents/rules/`, `.claude/rules/` when present), and docs/spec with actual paths/scripts and project linter/formatter configs. Report mismatches or conflicting rules, not unsupported guesses.
 - Do not run deploys, migrations, installs, builds with unknown hooks, or network operations without appropriate approval.
 - Leave dependency vulnerability, upgrade and OSS license reviews to mk-dependency-audit.

@@ -1,7 +1,7 @@
-# Test Execution Report: RUN-NNNN
+# Test Execution Summary: RUN-<PREFIX>-<YYYYMMDDhhmmss>
 
 ## Run metadata
-- Date/time:
+- Start / end time (UTC):
 - Executor / tools:
 - Target environment / revision:
 - Scope / permissions:
@@ -18,22 +18,14 @@
 
 Executed cases: (PASS + FAIL + INCONCLUSIVE) / selected cases. Not requirements-design coverage.
 
-## Case results
-### TC-AREA-001
-- Scenario: SC-AREA-001
-- Requirement / QA-REF:
-- QA design state:
-- Preconditions:
-- Steps and observations:
-- Expected result:
-- Actual result:
-- Attempts:
-- Final status:
-- Evidence:
-- Notes / blockers:
+## Failed cases
+List only observed failures (including retry failures, marked separately from the final counts). If none, state that.
 
-## Environment and cleanup
+| Case | Expected vs. observed | Reproduction hint / handoff |
+|---|---|---|
 
-## Failures, questions and handoff candidates
+## Blockers, exclusions, and limitations
+- Summarize blocked, skipped, and inconclusive outcomes:
+- Cleanup and remaining effects:
 
-## Evidence limitations and redactions
+Local detail: `.runner/<run-id>/` if saved; otherwise state why unavailable. Do not attach local artifacts to this report.

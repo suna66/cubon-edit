@@ -24,7 +24,7 @@
 - Observed: ...
 - Impact: ...
 - Confidence: high / medium / low
-- Recommended owner skill: mk-spec / mk-design / mk-qa / mk-implement / mk-master / mk-review / mk-fix
+- Recommended owner skill: mk-spec / mk-design / mk-qa / mk-tester / mk-implement / mk-master / mk-review / mk-fix
 - Suggested action: ... (approval required before modifications)
 
 ## Unresolved questions

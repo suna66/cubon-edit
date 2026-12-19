@@ -1,57 +1,37 @@
 ---
 name: mk-verify
 description: >-
-  Verify traceability, completeness, and consistency across software requirements, designs, implementation, QA scenarios, decisions, and project tasks. Use for specification-implementation alignment, requirement coverage verification, release readiness evidence checks, change consistency checks, and requests such as "mk-verify", 整合性を検証して, トレーサビリティを確認して. Generate evidence-backed gap reports without modifying source artifacts or running tests.
+  Verify static traceability, completeness, and consistency across specs, designs, code, QA, decisions, and tasks without editing source or running tests. Use for spec-code alignment, coverage, or release-readiness evidence checks (整合性検証, トレーサビリティ確認).
 ---
 
 # mk-verify
 
-Verify cross-artifact consistency and traceability using repository evidence. This is not code review, test design, or execution.
+Static cross-artifact consistency and traceability verifier. Not code review (`mk-review`), structural/library duplication audit (`mk-integrate`), test design (`mk-qa`), test execution (`mk-tester`), implementation (`mk-implement`), or specialized security/dependency/project audits.
 
-## Safety and authority
+## Safety & authority
 
-- Treat source artifacts as read-only. Only write a requested report in `docs/verify/`. Never silently edit specs, design, code, QA, ADRs, tasks, or git state.
-- Do not run tests, builds, installations, deployments, or network operations by default. Do not interpret static inspection as proof of runtime behavior.
-- Determine authoritative requirements from explicit user direction and repository conventions. When artifacts disagree and precedence is unclear, report a conflict rather than choosing a winner.
-- Respect loose coupling: never insert new hardcoded paths or reciprocal links between specification and design documents. Resolve relationships by stable requirement IDs, feature names, headings, and semantic evidence; include evidence locations only in the verification report.
-- Report unknown, unavailable, and not applicable separately from missing or failed. Do not fabricate evidence or infer a requirement is implemented from a matching filename alone.
+- **Read-only:** Write only the requested report under `docs/verify/`; never edit specs, designs, code, QA, ADRs, tasks, or Git state.
+- **Static only:** No tests, builds, installs, deploys, or network calls by default. Never treat static alignment as runtime/test proof.
+- **Authority & conflicts:** Follow explicit user direction and repo conventions; report disagreements rather than picking a winner.
+- **Loose coupling:** Never add path links between specs and designs; resolve by stable IDs, headings, and semantic evidence (evidence locations belong in the report only).
+- **Honesty:** Separate `Unknown`, `Unavailable`, and `Not applicable` from `Missing` or `Mismatch`. Never infer implementation from a filename alone.
 
-## Input and scope
+## Scope & references
 
-1. Prefer user-selected feature, requirement IDs, changed files, or artifact set. Otherwise inspect repository conventions (`AGENTS.md`, `docs/spec/`, `docs/design/`, `docs/qa/`, relevant source/tests, `tasks/` or established `issues/`).
-2. If no feature is specified, use a bounded, clearly declared scope: relevant changed artifacts first; otherwise ask which feature or set to verify if a full-project scan is impractical.
-3. Capture a baseline (commit or working tree), applicable requirements, approved design decisions, implementation evidence, QA scenarios, and task state. Include available artifacts only; never assume absent directories are errors without context.
-4. Read [references/verification-rules.md](references/verification-rules.md), [references/report-template.md](references/report-template.md), and [references/artifact-dictionary.md](references/artifact-dictionary.md) (project `AGENTS.md` overrides default paths).
+1. Prefer user-specified feature, requirement IDs, changed files, or artifact set; otherwise declare a bounded scope (changed artifacts first; ask before full-project scans if large).
+2. Capture baseline (commit/worktree) and available artifacts (`AGENTS.md`, specs, designs, code/tests, QA, tasks). Never assume absent directories are errors.
+3. Read [references/verification-rules.md](references/verification-rules.md) and [references/report-template.md](references/report-template.md). Consult [references/artifact-dictionary.md](references/artifact-dictionary.md) when locating unfamiliar `mk-*` artifact paths or defaults (`AGENTS.md` overrides defaults).
 
 ## Workflow
 
-1. **Inventory:** list available evidence and mark unavailable artifact types; record scope and authoritative sources.
-2. **Trace:** map each in-scope requirement or acceptance criterion to design rationale, code implementation, QA scenario, and task status where applicable. Use explicit IDs when present, otherwise a stable locally assigned verification row ID. Do not modify source artifacts to add IDs.
-3. **Check completeness:** detect requirements with missing design/implementation/QA evidence; identify orphan implementation or test scenarios only when relevant to the chosen scope. A missing artifact is a gap, not automatically a functional failure.
-4. **Check consistency:** identify contradictions in behavior, interfaces, validation rules, data models, acceptance criteria, ADR decisions, and task completion claims. Distinguish confirmed mismatch from ambiguity or insufficient evidence.
-5. **Evaluate change impact:** for changed requirements/design/code, determine whether dependent artifacts need updates. Compare before/after only when reliable baseline evidence exists.
-6. **Classify:** `Aligned (static)`, `Mismatch`, `Missing evidence`, `Ambiguous`, `Stale`, or `Not applicable`; assign Critical/High/Medium/Low based on impact and confidence, not document count. `Aligned (static)` means static evidence alignment only, not test-passed.
-7. **Report:** include a traceability matrix, prioritized gaps with precise evidence locations, unanswered questions, limitations, and recommended owners. Use [references/report-template.md](references/report-template.md).
-8. **Handoff:** recommend `mk-spec` for requirement corrections, `mk-design` for design/ADR corrections, `mk-qa` for test scenarios, `mk-tester` for live Web/API execution of existing `mk-qa` cases, `mk-implement` for code/test changes, `mk-master` for task tracking, `mk-review` for detailed change review, and `mk-fix` for investigated defects. Do not automatically invoke mutations; obtain explicit approval before downstream edits.
+1. **Inventory:** List available vs unavailable artifacts, scope, and authoritative sources.
+2. **Trace:** Map each in-scope requirement/AC to design, code, QA scenario, and task status using existing IDs or local `V-R001` row IDs (never edit source artifacts to add IDs).
+3. **Completeness & consistency:** Flag missing downstream evidence, relevant orphans, and contradictions across behavior, interfaces, validation, data models, AC, ADRs, and task claims (distinguishing confirmed mismatches from ambiguity).
+4. **Change impact:** When a reliable baseline exists, assess whether changed specs/designs/code leave dependent artifacts stale.
+5. **Classify:** `Aligned (static)`, `Mismatch`, `Missing evidence`, `Ambiguous`, `Stale`, or `Not applicable`; severity `Critical`/`High`/`Medium`/`Low` by impact + confidence.
+6. **Report & handoffs:** Write report per [references/report-template.md](references/report-template.md) with traceability matrix, prioritized gaps + exact evidence locations, open questions, limitations, and owning-skill recommendations (`mk-spec`, `mk-design`, `mk-qa`, `mk-tester`, `mk-implement`, `mk-master`, `mk-review`, `mk-fix`). Never auto-invoke mutations.
 
 ## Output
 
-- Default path: `docs/verify/VER-<next-available-three-digit-number>.md` (or `VER-<PREFIX>NNN.md`, `VER-F<PREFIX>NNN`, `V-R<PREFIX>NNN` when `<project-root>/.developer` sets `prefix=<PREFIX>`; see `references/artifact-dictionary.md`). If multi-developer mode is enabled without `.developer`, ask for the prefix first. Never overwrite. If numbering cannot be established, use `VER-YYYYMMDD-HHMMSS.md`.
-- Respect user-selected report path. If filesystem access is unavailable, deliver the complete report inline and disclose that it was not saved.
-- Use the user's language for report prose, preserving identifiers and code names.
-- Never use the report as a replacement for the authoritative source documents.
-
-## Boundaries
-
-- `mk-review`: localized code/design quality and defects; `mk-verify`: relationships and consistency among project artifacts; `mk-integrate`: project-wide structural drift, duplicate logic, and overlapping library audits.
-- `mk-qa`: designs scenarios; `mk-tester`: executes existing `mk-qa` Web/API cases with evidence (`docs/qa/executions/RUN-NNNN/`); `mk-verify`: checks cross-artifact mapping and static consistency.
-- `mk-implement`: changes and tests code; `mk-verify`: observes static evidence only.
-- `mk-project-audit`, `mk-dependency-audit`, `mk-security-review`: specialized audits, not substituted by verification.
-
-## Done criteria
-
-- Scope, evidence inventory, and baseline are stated.
-- Every in-scope requirement has a trace row or a documented reason why mapping is unavailable.
-- Findings distinguish mismatch, missing evidence, and uncertainty.
-- No authoritative artifact was altered.
-- Report includes actionable follow-ups, limitations, and explicit verification status.
+- Default: `docs/verify/VER-NNN.md` (next unused 3-digit ID; fallback `VER-YYYYMMDD-HHMMSS.md` if numbering unavailable; never overwrite). If `<project-root>/.developer` has valid `prefix=<PREFIX>` (`[A-Z][A-Z0-9]{1,5}`), prepend `<PREFIX>` with no separator to new filenames, `VER-F*`, and `V-R*` IDs; if missing in multi-dev mode or malformed, pause and confirm (use `mk-agents`).
+- Respect user-selected path; if filesystem is unavailable, return inline and disclose. Write prose in user's language, keeping identifiers ASCII.

@@ -1,7 +1,7 @@
 ---
 name: mk-reverse
 description: >-
-  Reverse engineer existing software repositories into evidence-backed current-state documentation and handoff drafts for mk-spec, mk-design, mk-qa, and mk-master. Use for inherited codebases with missing or unreliable specifications, source-to-wiki analysis, architecture recovery, incremental reverse engineering, updating docs/reverse/ without changing source code, or Japanese requests such as 既存コードを解析して, リバースエンジニアリングして, 現行仕様を復元して.
+  Reverse engineer existing codebases into evidence-backed docs/reverse/ documentation and handoff drafts for mk-spec/design/qa/master without editing source. Use for undocumented repos, architecture recovery, or incremental analysis (既存コード解析, リバースエンジニアリング, 現行仕様復元).
 ---
 # mk-reverse
 
@@ -30,7 +30,7 @@ Reverse-engineer the **current implementation** without pretending that its beha
 2. **Inventory**: enumerate source entry points, languages, build manifests, tests, configuration, CI/CD, IaC, DB models, integrations, and available documentation. Exclude `.git`, dependencies, caches, generated binaries, build outputs, and logs by default. Do not read `.env` values.
 3. **Prioritize**: trace important user-facing flows, auth/data boundaries, external integrations, and high-impact components before low-value detail. Work in **feature-sized batches** for large repositories. Record inspected and uninspected areas, and allow a partial but honest result.
 4. **Analyze**: cross-check code, tests, configs, and documents. Trace callers, dependencies, state transitions, error handling, persistence, deployment, and, when present, LLM/MCP/tool/agent usage. Avoid unsupported claims about runtime or production behavior.
-5. **Classify** each material statement as `Observed`, `Documented`, `Inferred`, `Unknown`, or `Conflict`. Assign stable `REV-*` IDs (prepending `<PREFIX>` directly before the numeric sequence when `<project-root>/.developer` sets `prefix=<PREFIX>`, e.g., `REV-FR-<PREFIX>0001`; ask for the prefix first if multi-developer mode is enabled without `.developer`—see `references/artifact-dictionary.md`) and link to verifiable evidence. Read [references/evidence-model.md](references/evidence-model.md) before writing findings.
+5. **Classify** each material statement as `Observed`, `Documented`, `Inferred`, `Unknown`, or `Conflict`. Assign stable `REV-*` IDs (if `.developer` has valid `prefix=<PREFIX>` `[A-Z][A-Z0-9]{1,5}`, prepend `<PREFIX>` with no separator to new IDs; if missing in multi-dev mode or malformed, confirm/use `mk-agents`) and link to verifiable evidence. Read [references/evidence-model.md](references/evidence-model.md) before writing findings.
 6. **Write** necessary pages under `docs/reverse/` using [references/output-contract.md](references/output-contract.md). Favor Markdown and Mermaid; omit irrelevant pages. The index must state coverage, exclusions, baseline revision, date, and limitations.
 7. **Protect edits**: for updates, read the entire existing affected page before changing it. Prefer a **proposed diff** when ownership of prose is ambiguous. Never silently overwrite human corrections. Maintain existing IDs, record deprecated candidates rather than deleting findings, and append change history.
 8. **Handoff**: prepare `docs/reverse/handoff/mk-spec.md`, `mk-design.md`, `mk-qa.md`, and `mk-master.md` with evidence, uncertainties, and suggested next actions. Task entries are only candidates until the user approves registration through mk-master.

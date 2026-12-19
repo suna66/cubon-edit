@@ -70,6 +70,7 @@ Yes / No / Uncertain, with rationale
 - mk-design: required/not required and why
 - mk-implement: required/not required and why
 - mk-qa: regression-design handoff
+- mk-tester: post-fix live Web/API re-execution handoff, if warranted
 - mk-master: task candidate only, if needed
 
 ## Acceptance criteria

@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Validate mk-master backlog structure; never modifies files."""
 import argparse
+import re
 import sys
 from pathlib import Path
 from backlog_lib import read_backlog, TYPES, STATUSES, PRIORITIES, dependencies
+
+DESC_HEADING = re.compile(r'^### Description\b', re.M)
+OPTIONAL_EPIC_EMPTY = {'', 'tbd', 'none', 'n/a', '-', 'なし'}
 
 def validate(path):
     entries = read_backlog(path)
@@ -20,10 +24,11 @@ def validate(path):
         if e['kind']=='TASK':
             if f.get('Type') not in TYPES: errors.append(f'{ident}: missing/invalid Type')
             if f.get('Priority') not in PRIORITIES: errors.append(f'{ident}: missing/invalid Priority')
-            if '### Description' not in e['body']:
+            if not DESC_HEADING.search(e['body']):
                 errors.append(f'{ident}: missing Description section')
             epic = f.get('Epic','').strip()
-            if epic and epic != 'TBD' and epic not in epic_ids: errors.append(f'{ident}: unknown Epic {epic}')
+            if epic.lower() not in OPTIONAL_EPIC_EMPTY and epic not in epic_ids:
+                errors.append(f'{ident}: unknown Epic {epic}')
             for dep in dependencies(e):
                 if dep not in task_ids: errors.append(f'{ident}: unknown dependency {dep}')
             if f.get('Status')=='blocked' and not (f.get('Blocked by') or f.get('Blocked reason') or f.get('Block reason')):

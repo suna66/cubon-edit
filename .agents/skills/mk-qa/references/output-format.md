@@ -8,7 +8,7 @@ Use these as minimum structures, adapting headings to the project's language and
 ## test-plan.md
 - Objective, scope and exclusions, evidence/assumptions, test levels, selected techniques and rationale, quality risks with High/Medium/Low priorities, nonfunctional criteria and measurement conditions, design completion criteria.
 - `Questions / Confirmations`: `QA-QNNN`, issue, why it blocks objective expectations, suggested options, status, affected cases.
-- `Handoff candidates`: proposed mk-spec/mk-design/mk-master follow-up; no external file mutation.
+- `Handoff candidates`: proposed `mk-spec` / `mk-design` / `mk-master` follow-ups, plus `mk-tester` (live Web/API execution) and `mk-implement` (persistent automated test code) inputs; no external file mutation.
 
 ## coverage.md
 

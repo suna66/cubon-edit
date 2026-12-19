@@ -11,7 +11,7 @@ ID = re.compile(r'^#{1,6}\s+(DES-[A-Z][A-Z0-9]*-(?:[A-Z][A-Z0-9]{1,5})?\d{3,})\b
 REF = re.compile(r'\bDES-[A-Z][A-Z0-9]*-(?:[A-Z][A-Z0-9]{1,5})?\d{3,}\b')
 CHG = re.compile(r'\bCHG-(?:[A-Z][A-Z0-9]{1,5})?\d{4,}\b')
 LINK = re.compile(r'(?<!!)\[[^\]]*\]\(([^)]+)\)')
-SPEC_PATH = re.compile(r'(?i)(?:\b(?:docs?|specifications?)/spec/|(?:\.\./)+spec/|\b(?:docs?/)?spec/)[^\s)\]`<>]*|(?:\.\./)+specifications?/[^\s)\]`<>]*')
+SPEC_PATH = re.compile(r'(?i)(?<![:/A-Za-z0-9_])(?:\bdocs?/spec/|(?:\.\./)+spec/|(?:\.\./)+specifications?/)[^\s)\]`<>]*')
 
 def validate(root: Path):
     errors, warnings = [], []
@@ -23,17 +23,21 @@ def validate(root: Path):
     for f in files:
         text = f.read_text(encoding='utf-8')
         rel = f.relative_to(root)
-        for match in SPEC_PATH.finditer(text):
-            errors.append(f'{rel}: specification file path/reference prohibited: {match.group(0)}')
-        if not any(x in f.parts for x in ('history', 'implementation', 'decisions', 'research')):
+        rel_design_parts = f.relative_to(design).parts
+        is_research = 'research' in rel_design_parts
+        if not is_research:
+            for match in SPEC_PATH.finditer(text):
+                errors.append(f'{rel}: specification file path/reference prohibited: {match.group(0)}')
+        if not any(x in rel_design_parts for x in ('history', 'implementation', 'decisions', 'research')):
             for item in ID.findall(text):
                 ids[item].append(str(rel))
-        for link in LINK.findall(text):
-            if '://' in link or link.startswith(('#', 'mailto:')):
-                continue
-            target = link.split('#', 1)[0].split('?', 1)[0]
-            if target and not (f.parent / target).exists():
-                warnings.append(f'{rel}: broken local link: {link}')
+        if not is_research:
+            for link in LINK.findall(text):
+                if '://' in link or link.startswith(('#', 'mailto:')):
+                    continue
+                target = link.split('#', 1)[0].split('?', 1)[0]
+                if target and not (f.parent / target).exists():
+                    warnings.append(f'{rel}: broken local link: {link}')
     for item, locations in ids.items():
         if len(locations) > 1:
             errors.append(f'duplicate design id {item}: {locations}')

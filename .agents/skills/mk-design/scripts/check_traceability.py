@@ -14,7 +14,7 @@ def check(root):
         return ['docs/design missing'], []
     known = set()
     for f in design.rglob('*.md'):
-        if any(x in f.parts for x in ('history', 'implementation', 'decisions', 'research')):
+        if any(x in f.relative_to(design).parts for x in ('history', 'implementation', 'decisions', 'research')):
             continue
         known.update(DES.findall(f.read_text(encoding='utf-8')))
     candidates = [design / 'traceability.md', design / 'README.md']

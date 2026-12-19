@@ -1,7 +1,7 @@
 ---
 name: mk-security-review
 description: >-
-  Review local cloud Infrastructure-as-Code and application security for AWS CDK, CloudFormation, Terraform, Azure Bicep and ARM templates, Google Cloud Infrastructure Manager configurations, Web APIs, and mobile apps. Use for threat modeling, security design review, static IaC analysis, approved source fixes, verification, or Japanese requests such as セキュリティレビューをして, 脅威モデリング, IaCのセキュリティチェック; never deploy or access live cloud accounts.
+  Review local IaC (AWS CDK/CFn, Terraform, Azure Bicep/ARM, GCP) and Web API/mobile app security without deploying or accessing live cloud accounts. Use for threat modeling, security design/IaC review, or approved fixes (セキュリティレビュー, 脅威モデリング, IaCセキュリティチェック).
 ---
 
 # MK Security Review
@@ -40,7 +40,7 @@ Review application and cloud IaC security together, focusing on trust boundaries
 3. **Review IaC:** use applicable reference files. Check least-privilege IAM/RBAC, trust relationships, public exposure, network ingress/egress, encryption/key access, secrets/state, audit logging, backups, data retention, workload identities, API access and service-to-service paths.
 4. **Cross-layer review:** connect browser/mobile entry points to API gateways, workloads, data stores and external services. A gateway authenticator does not prove object-level or tenant authorization in application code.
 5. **Use local tools cautiously:** choose existing tools such as cdk-nag, CloudFormation Guard, Checkov, Trivy config, tfsec where available, Terraform validate, Bicep linter, or other project-approved scanners. Confirm tool flags and side effects; do not auto-install. Tool findings are signals, not proof of exploitability.
-6. **Report:** write `docs/security/security-review.md`, `docs/security/threat-model.md`, and `docs/security/security-test-plan.md` using [references/report-templates.md](references/report-templates.md). Each issue uses stable `SEC-001` IDs (and `ST-001` test IDs; when `<project-root>/.developer` sets `prefix=<PREFIX>`, prepend `<PREFIX>` directly before the numeric sequence, e.g., `SEC-<PREFIX>001`, `ST-<PREFIX>001`, asking first if multi-developer mode is enabled without `.developer`—see `references/artifact-dictionary.md`), evidence, certainty (confirmed/suspected/unverified), technical severity, separate P0-P3 priority, recommended action and verification.
+6. **Report:** write `docs/security/security-review.md`, `docs/security/threat-model.md`, and `docs/security/security-test-plan.md` using [references/report-templates.md](references/report-templates.md). Each issue uses stable `SEC-001` IDs (and `ST-001` test IDs; if `.developer` has valid `prefix=<PREFIX>` `[A-Z][A-Z0-9]{1,5}`, prepend `<PREFIX>` with no separator to new IDs; if missing in multi-dev mode or malformed, confirm/use `mk-agents`), evidence, certainty (confirmed/suspected/unverified), technical severity, separate P0-P3 priority, recommended action, verification, and state (`未対応` / `計画中` / `修正済` / `再検証済` / `対応保留`).
 7. **Fix/verify:** inspect existing worktree changes, obtain scope-specific approval, make minimal local edits, run permitted local checks, report diff and residual risks. Never change cloud resources or silently add rule suppressions.
 
 ## Output quality gate
