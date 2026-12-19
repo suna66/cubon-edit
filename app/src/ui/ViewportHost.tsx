@@ -1,6 +1,7 @@
 import { useEffect, useRef, type MutableRefObject } from 'react';
 import { ThreeViewport } from '../viewport/three-viewport.ts';
 import { useEditorServices, useEditorSnapshot } from './editor-context.tsx';
+import { useShowToast } from './ToastRegion.tsx';
 
 /**
  * Mounts the standalone Three.js WebGPU viewport into a React-managed container ref
@@ -13,7 +14,17 @@ export function ViewportHost({
 } = {}) {
   const { dict, store, gridController, toolEngine } = useEditorServices();
   const snapshot = useEditorSnapshot();
+  const showToast = useShowToast();
   const hostRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    toolEngine.setHiddenLayerBlockedHandler(() => {
+      showToast(dict.layersPanel.cannotEditHiddenLayer, 'warning');
+    });
+    return () => {
+      toolEngine.setHiddenLayerBlockedHandler(null);
+    };
+  }, [dict.layersPanel.cannotEditHiddenLayer, showToast, toolEngine]);
 
   useEffect(() => {
     const container = hostRef.current;
@@ -35,9 +46,13 @@ export function ViewportHost({
     for (const asset of initSnap.assets) {
       viewport.syncAssetMaterial(asset);
     }
-    if (initSnap.cubes.size > 0) {
-      viewport.rebuildAllCubes(initSnap.cubes, initProject.assets);
-    }
+    viewport.rebuildAllCubes(
+      initSnap.layers,
+      initSnap.activeLayerId,
+      initSnap.dimInactiveLayers,
+      initSnap.layerCubes,
+      initProject.assets
+    );
 
     const unsubStore = store.subscribe((event) => {
       const snap = event.snapshot;
@@ -48,10 +63,16 @@ export function ViewportHost({
         case 'project-reset':
           viewport.resetSceneForNewProject();
           viewport.setProjectSize(snap.maxSize);
-          viewport.rebuildAllCubes(snap.cubes, projectData.assets);
           for (const asset of snap.assets) {
             viewport.syncAssetMaterial(asset);
           }
+          viewport.rebuildAllCubes(
+            snap.layers,
+            snap.activeLayerId,
+            snap.dimInactiveLayers,
+            snap.layerCubes,
+            projectData.assets
+          );
           break;
         case 'cubes-diff':
           viewport.applyCubeDiff(event.diffs, projectData.assets);
@@ -71,7 +92,34 @@ export function ViewportHost({
             viewport.syncAssetMaterial(asset);
           }
           if (event.rebuildCubes) {
-            viewport.rebuildAllCubes(snap.cubes, projectData.assets);
+            viewport.rebuildAllCubes(
+              snap.layers,
+              snap.activeLayerId,
+              snap.dimInactiveLayers,
+              snap.layerCubes,
+              projectData.assets
+            );
+          }
+          break;
+        case 'layers-updated':
+          for (const removedLayerId of event.removedLayerIds) {
+            viewport.removeLayerMesh(removedLayerId);
+          }
+          if (event.rebuildCubes) {
+            viewport.rebuildAllCubes(
+              snap.layers,
+              snap.activeLayerId,
+              snap.dimInactiveLayers,
+              snap.layerCubes,
+              projectData.assets
+            );
+          } else {
+            viewport.syncLayerStates(
+              snap.layers,
+              snap.activeLayerId,
+              snap.dimInactiveLayers,
+              projectData.assets
+            );
           }
           break;
         case 'selection-changed':

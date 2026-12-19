@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { GlbExporter } from '../src/io/glb-exporter.ts';
 import { TextureAssetManager, type TextureUrlAdapter } from '../src/model/texture-manager.ts';
-import { toCoordKey } from '../src/model/types.ts';
+import { DEFAULT_LAYER_ID, DEFAULT_LAYER_NAME, toCoordKey } from '../src/model/types.ts';
 
 function createMockTextureManager() {
   let seq = 1;
@@ -40,6 +40,7 @@ describe('GlbExporter (R002:FR-008, AC-010)', () => {
     const res = await exporter.exportToGlb(
       {
         maxSize: { x: 16, y: 16, z: 16 },
+        layers: [{ id: DEFAULT_LAYER_ID, name: DEFAULT_LAYER_NAME, visible: true }],
         assets: [
           {
             id: 'asset-1',
@@ -50,7 +51,7 @@ describe('GlbExporter (R002:FR-008, AC-010)', () => {
             keys: { key0: '', key1: '', key2: '', key3: '', key4: '', key5: '' }
           }
         ],
-        cubes: new Map()
+        layerCubes: new Map([[DEFAULT_LAYER_ID, new Map()]])
       },
       manager
     );
@@ -73,6 +74,7 @@ describe('GlbExporter (R002:FR-008, AC-010)', () => {
     const res = await exporter.exportToGlb(
       {
         maxSize: { x: 16, y: 16, z: 16 },
+        layers: [{ id: DEFAULT_LAYER_ID, name: DEFAULT_LAYER_NAME, visible: true }],
         assets: [
           {
             id: 'asset-solid',
@@ -91,7 +93,7 @@ describe('GlbExporter (R002:FR-008, AC-010)', () => {
             keys: { key0: 'window', key1: '', key2: '', key3: '', key4: '', key5: '' }
           }
         ],
-        cubes
+        layerCubes: new Map([[DEFAULT_LAYER_ID, cubes]])
       },
       manager
     );
@@ -119,5 +121,51 @@ describe('GlbExporter (R002:FR-008, AC-010)', () => {
     expect(extras.assetId).toBe('asset-solid');
     expect(extras.keys.key0).toBe('wall');
     expect(extras.keys.key5).toBe('solid');
+  });
+
+  it('exports only visible layers at full asset opacity without inactive-layer dimming (CHG-0006)', async () => {
+    const exporter = new GlbExporter();
+    const manager = createMockTextureManager();
+
+    const res = await exporter.exportToGlb(
+      {
+        maxSize: { x: 8, y: 8, z: 8 },
+        layers: [
+          { id: 'layer-1', name: 'Layer 1', visible: true },
+          { id: 'layer-2', name: 'Hidden', visible: false }
+        ],
+        assets: [
+          {
+            id: 'visible-asset',
+            name: 'Visible',
+            color: '#ffffff',
+            opacity: 100,
+            texture: null,
+            keys: { key0: '', key1: '', key2: '', key3: '', key4: '', key5: '' }
+          },
+          {
+            id: 'hidden-asset',
+            name: 'HiddenAsset',
+            color: '#000000',
+            opacity: 100,
+            texture: null,
+            keys: { key0: '', key1: '', key2: '', key3: '', key4: '', key5: '' }
+          }
+        ],
+        layerCubes: new Map([
+          ['layer-1', new Map([[toCoordKey({ x: 0, y: 0, z: 0 }), 'visible-asset']])],
+          ['layer-2', new Map([[toCoordKey({ x: 1, y: 0, z: 0 }), 'hidden-asset']])]
+        ])
+      },
+      manager
+    );
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const gltf = extractGltfJsonChunk(await res.blob.arrayBuffer());
+    const materials = gltf.materials as Array<Record<string, unknown>>;
+    expect(materials).toHaveLength(1);
+    expect(materials[0]!.name).toBe('Visible');
+    expect(materials[0]!.alphaMode).toBeUndefined();
   });
 });

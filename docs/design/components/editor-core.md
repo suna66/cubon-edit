@@ -1,11 +1,12 @@
 # コンポーネント設計: エディタコア (Editor Core)
 
 ## DES-COMP-001 プロジェクト・アセット・履歴管理 (EditorStore & TextureAssetManager)
-Requirement IDs or labels: `FR-001`, `FR-007`, `FR-008`, `FR-009`, `FR-015`, `FR-016`, `NFR-002`, `R002:FR-001`, `R002:FR-002`, `R002:FR-007`, `R002:FR-010`, `R002:NFR-004`
+Requirement IDs or labels: `FR-001`, `FR-007`, `FR-008`, `FR-009`, `FR-015`, `FR-016`, `NFR-002`, `R002:FR-001`, `R002:FR-002`, `R002:FR-007`, `R002:FR-010`, `R002:NFR-004`, `R003:FR-001`, `R003:FR-003`, `R003:FR-006`
 
 ### Responsibilities
-- `ProjectData` の生成・ロード・リセット、メタデータ（`id`, `name`, `updatedAt`）および未保存変更状態（`isDirty`）の管理、起動時のデフォルトプロジェクト（`16×16×16`、プロジェクト名 `"Untitled"`、初期アセット付き）の初期化。
-- `CubeAsset` の追加・削除・プロパティ更新、および使用中アセット数（`cubes` 内の参照件数）の算出。
+- `ProjectData` の生成・ロード・リセット、メタデータ（`id`, `name`, `updatedAt`）および未保存変更状態（`isDirty`）の管理、起動時のデフォルトプロジェクト（`16×16×16`、プロジェクト名 `"Untitled"`、初期アセット1件、初期レイヤー `Layer 1` 1件）の初期化。
+- レイヤー管理（`addLayer`, `selectLayer`, `renameLayer`, `toggleLayerVisibility`, `reorderLayer`, `deleteLayer`、最後の1件保護、`dimInactiveLayers` 切替）と Undo/Redo 連携（`R003:FR-001`, `R003:FR-003`, `R003:FR-006`）。
+- `CubeAsset` の追加・削除・プロパティ更新、および使用中アセット数（全レイヤー `layerCubes` 内の参照件数）の算出。
 - `TextureAssetManager` によるローカル画像ファイル／Blob の検証（PNG/JPEG/WebP, <= 5MB, デコード確認）、元バイナリ保持（OPFS/JSON 出力用）、および `ObjectURL` 参照カウント管理。
 - `EditorCommand` の実行・Undo・Redo（上限50件）および購読者への変更通知（差分通知と全再構築通知）。
 
@@ -45,6 +46,15 @@ export interface EditorStore {
   isDirty(): boolean;
   hasEdits(): boolean;
 
+  addLayer(): LayerId;
+  selectLayer(layerId: LayerId): void;
+  renameLayer(layerId: LayerId, name: string): void;
+  toggleLayerVisibility(layerId: LayerId): void;
+  moveLayer(layerId: LayerId, direction: 'up' | 'down'): void;
+  countCubesInLayer(layerId: LayerId): number;
+  deleteLayer(layerId: LayerId): boolean; // returns false when it is the last remaining layer
+  setDimInactiveLayers(dim: boolean): void; // preview toggle: false shows all visible layers at 100% asset opacity
+
   addAsset(): AssetId;
   selectAsset(assetId: AssetId): void;
   updateAsset(assetId: AssetId, patch: Partial<Pick<CubeAsset, 'name' | 'color' | 'opacity' | 'texture' | 'keys'>>): void;
@@ -68,7 +78,7 @@ export interface EditorStore {
   - `deleteAsset(id)` 実行時は `DeleteAssetCommand` を積み、該当 `CubeAsset` とそれを使用していた全 `CoordKey -> AssetId` のスナップショットを保持する。Undo実行時にアセットと配置キューブを両方復元できる。
   - 削除したアセットが `selectedAssetId` だった場合、残りアセットがあれば先頭（または隣接インデックス）を選択し、0件なら `null` とする。
 - **Undo / Redo**:
-  - `BatchCubeChangeCommand`（Brushドラッグ、Bucket、Eraserドラッグ）、`UpdateAssetCommand`（`name` / `color` / `opacity` / `texture` / `keys` の変更。連続スライダー操作はポインタ確定時または短時間デバウンスで統合可）、`AddAssetCommand`、`DeleteAssetCommand` を対象とする。
+  - `BatchCubeChangeCommand`（`layerId` を保持し Brushドラッグ、Bucket、Eraserドラッグを記録）、`UpdateAssetCommand`（`name` / `color` / `opacity` / `texture` / `keys`）、`AddAssetCommand`、`DeleteAssetCommand`（全レイヤーの所属キューブ削除スナップショットを保持）、ならびにレイヤー操作コマンド（`AddLayerCommand`, `DeleteLayerCommand`, `RenameLayerCommand`, `ReorderLayerCommand`, `ToggleLayerVisibilityCommand`）を対象とする（`R003:FR-006`）。
   - `keys`（`key0`〜`key5`）は最大 `128` 文字へ正規化し、`before.keys` と `after.keys` の全6キーが値として一致する場合は不要なコマンドを積まない。またスナップショット・コマンド双方で `{ ...keys }` によるシャローコピーを保持する。
 
 ### Errors and edge cases
@@ -79,7 +89,7 @@ export interface EditorStore {
 ---
 
 ## DES-COMP-002 3D編集ツール・空間アルゴリズム (ToolEngine)
-Requirement IDs or labels: `FR-008`, `FR-010`, `FR-011`, `FR-012`, `FR-013`, `NFR-001`
+Requirement IDs or labels: `FR-008`, `FR-010`, `FR-011`, `FR-012`, `FR-013`, `NFR-001`, `R003:FR-001`, `R003:FR-004`
 
 ### Responsibilities
 - 選択中ツール（`Brush` / `Bucket` / `Eraser` / `Pick`）ごとの入力座標から `ProjectData` 変更コマンドの生成・適用。
@@ -101,26 +111,28 @@ export interface ToolEngine {
 各ツールのレイキャスト入力（`cell` = 現在アクティブグリッド平面との交差セル、`hitCubeCoord` = マップ上の配置済みキューブへのレイキャストヒットセル）の使い分け：
 
 1. **Brush (`brush`)**:
+   - **レイヤー制約 (`R003:FR-004`)**: アクティブレイヤーが非表示（`visible === false`）の場合は配置せず警告通知コールバックを呼ぶ。他レイヤーに同座標のキューブがあっても変更・削除しない。
    - **ターゲット**: 現在アクティブなグリッド平面上の `cell`（既存キューブの有無を問わず、現在グリッド面に配置するため平面交差セルを使用）。
-   - **上書き配置 (`FR-011`)**: `cell` に既に別アセットまたは同アセットのキューブがある場合、元の `AssetId` を記録しつつ新 `selectedAssetId` で上書きする（同一アセットで変更なしの場合は差分スキップ）。
+   - **上書き配置 (`FR-011`)**: **アクティブレイヤー内**の `cell` に既に別アセットのキューブがある場合、元の `AssetId` を記録しつつ新 `selectedAssetId` で上書きする（同一アセットで変更なしの場合は差分スキップ）。
    - **ドラッグ中補間（L3詳細）**:
      - `pointerdown` 時に一時ストロークバッファ `Map<CoordKey, { prev: AssetId | null, next: AssetId }>` を開始し、`lastCell = cell` を保存する。
      - `pointermove` で新しい `cell` に移動した際、素早いマウス移動によるセル飛びを防ぐため、アクティブ平面上の2D整数座標 `(u0, v0) -> (u1, v1)` に対してスーパーカバーグリッド走査（Supercover DDA）を実行し、通過した全セルにプレビュー／仮適用を行う。
-     - 同一ストローク内で既に処理済みの `CoordKey` は `prev`（ストローク開始前の値）を上書きせず保持し、`pointerup` 時に変更が1件以上あれば単一の `BatchCubeChangeCommand` として履歴に積む。
+     - 同一ストローク内で既に処理済みの `CoordKey` は `prev`（ストローク開始前の値）を上書きせず保持し、`pointerup` 時に変更が1件以上あれば `layerId` 付きの単一 `BatchCubeChangeCommand` として履歴に積む。
 2. **Bucket (`bucket`)**:
+   - **レイヤー制約 (`R003:FR-004`)**: アクティブレイヤーが非表示の場合は編集せず通知する。空きセル判定および壁判定は**アクティブレイヤーの配置マップのみ**を参照する（他レイヤーのキューブは壁として扱わない）。
    - **ターゲット**: 現在アクティブなグリッド平面上の `cell`。
    - **4近傍BFSアルゴリズム（L3詳細）**:
      1. `cell === null` または `selectedAssetId === null` の場合は即終了。
-     2. 開始セル `cubes.get(key(cell))` が存在する場合（空きセルでない場合）は何もせず終了する（仕様確定ルール）。
+     2. アクティブレイヤー内の開始セル `activeLayerCubes.get(key(cell))` が存在する場合は何もせず終了する（仕様確定ルール）。
      3. 平面の可変2軸 `(u, v)` の境界 `[0 .. maxU - 1] × [0 .. maxV - 1]` と固定軸 `offset` を設定。
      4. `visited`（サイズ `maxU * maxV` の `Uint8Array`）と配列キューを用意し、起点をプッシュ。
-     5. キューから取り出し、`4方向` `(+1,0), (-1,0), (0,+1), (0,-1)` の隣接セルが範囲内・未訪問・かつ `cubes` に未登録であれば訪問済みにしてキューへ追加。
-     6. 収集された全セル（最大 `64 × 64 = 4,096` セル）に対し、単一の `BatchCubeChangeCommand` を生成・実行する。
+     5. キューから取り出し、`4方向` `(+1,0), (-1,0), (0,+1), (0,-1)` の隣接セルが範囲内・未訪問・かつ `activeLayerCubes` に未登録であれば訪問済みにしてキューへ追加。
+     6. 収集された全セル（最大 `64 × 64 = 4,096` セル）に対し、`layerId` 付きの単一 `BatchCubeChangeCommand` を生成・実行する。
 3. **Eraser (`eraser`)**:
-   - **ターゲット**: 現在アクティブなグリッド層上の `hitCubeCoord`（`hitCubeCoord[normalAxis] === grid.offset` を満たす配置済みキューブのみ削除対象とする。別レイヤーのキューブへの誤ヒットや貫通削除を抑止）。
-   - **連続削除**: `pointerdown` でストロークバッファを開始し、`pointermove` で新たにヒットした現在グリッド層上の `hitCubeCoord` をバッファへ蓄積して即座に仮削除し、`pointerup` 時に1つの `BatchCubeChangeCommand` として確定する。
+   - **レイヤー制約 (`R003:FR-004`)**: アクティブレイヤーが非表示の場合は編集せず通知する。削除対象は**アクティブレイヤーかつ現在アクティブなグリッドスライス層上**の配置済みキューブのみとする（非アクティブレイヤーや別スライスのキューブは削除しない）。
+   - **連続削除**: `pointerdown` でストロークバッファを開始し、`pointermove` で新たにヒットした対象 `hitCubeCoord` をバッファへ蓄積して即座に仮削除し、`pointerup` 時に `layerId` 付きの1つの `BatchCubeChangeCommand` として確定する。
 4. **Pick (`pick` / マップ上キューブ選択)**:
-   - **ターゲット**: 3D空間上の任意の `hitCubeCoord`。`pointerdown` 時に `cubes.get(key(hitCubeCoord))` を取得し、`store.selectAsset(assetId)` を呼び出して左側アセットおよび右側プロパティエリアを更新したうえで、連続配置しやすいよう自動的に `store.setActiveTool('brush')` へ切り替える（空白領域クリック時は `pick` のまま維持）。
+   - **ターゲット**: **表示中の全レイヤー**上の任意の `hitCubeCoord`（`R003:FR-004`）。`pointerdown` 時にヒットした `{ layerId, coord }` のアセットIDを取得し、`store.selectAsset(assetId)` を呼び出して左側アセットおよび右側プロパティエリアを更新したうえで、連続配置しやすいよう自動的に `store.setActiveTool('brush')` へ切り替える（空白領域クリック時は `pick` のまま維持）。
 
 ```mermaid
 sequenceDiagram

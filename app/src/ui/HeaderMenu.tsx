@@ -183,7 +183,7 @@ export function HeaderMenu({
           >
             -
           </button>
-          <span className="join-item px-2.5 h-8 inline-flex items-center bg-base-300/60 text-xs font-medium min-w-[82px] justify-center">
+          <span className="join-item border-0 px-2.5 h-8 inline-flex items-center bg-base-300/60 text-xs font-medium min-w-[82px] justify-center">
             {dict.header.offsetLabel}: {grid.offset} / {maxOffset}
           </span>
           <button

@@ -10,13 +10,20 @@ import {
   type CubeDiff,
   type GridCoord,
   type GridSize,
+  type LayerId,
   type ToolType
 } from '../model/types.ts';
 import { BatchCubeChangeCommand } from './commands.ts';
 import type { EditorStore } from './editor-store.ts';
 import type { GridController } from './grid-controller.ts';
 
+export interface LayerCubeHit {
+  readonly layerId: LayerId;
+  readonly coord: GridCoord;
+}
+
 interface StrokeEntry {
+  readonly layerId: LayerId;
   readonly coord: GridCoord;
   readonly prevAssetId: AssetId | null;
   nextAssetId: AssetId | null;
@@ -47,7 +54,6 @@ export function supercoverLine2D(
   while (iu < nu || iv < nv) {
     const decision = (1 + 2 * iu) * nv - (1 + 2 * iv) * nu;
     if (decision === 0) {
-      // Passing directly through a grid corner: cover orthogonal neighbors too
       points.push([u + signU, v]);
       points.push([u, v + signV]);
       u += signU;
@@ -89,12 +95,18 @@ export class ToolEngine {
   private readonly store: EditorStore;
   private readonly gridController: GridController;
   private activeStrokeTool: 'brush' | 'eraser' | null = null;
+  private activeStrokeLayerId: LayerId | null = null;
   private strokeEntries = new Map<CoordKey, StrokeEntry>();
   private lastBrushCell: GridCoord | null = null;
+  private onHiddenLayerBlocked: (() => void) | null = null;
 
   constructor(store: EditorStore, gridController: GridController) {
     this.store = store;
     this.gridController = gridController;
+  }
+
+  setHiddenLayerBlockedHandler(handler: (() => void) | null): void {
+    this.onHiddenLayerBlocked = handler;
   }
 
   isStroking(): boolean {
@@ -108,14 +120,14 @@ export class ToolEngine {
     this.store.setActiveTool(tool);
   }
 
-  onPointerDown(gridCell: GridCoord | null, hitCubeCoord: GridCoord | null): void {
+  onPointerDown(gridCell: GridCoord | null, hitCube: LayerCubeHit | null): void {
     const snap = this.store.getSnapshot();
     const tool = snap.activeTool;
 
     if (tool === 'pick') {
-      if (hitCubeCoord) {
-        const key = toCoordKey(hitCubeCoord);
-        const assetId = snap.cubes.get(key);
+      if (hitCube) {
+        const layerMap = snap.layerCubes.get(hitCube.layerId);
+        const assetId = layerMap?.get(toCoordKey(hitCube.coord));
         if (assetId) {
           this.store.selectAsset(assetId);
           this.store.setActiveTool('brush');
@@ -124,9 +136,15 @@ export class ToolEngine {
       return;
     }
 
+    const activeLayer = this.store.getActiveLayer();
+    if (!activeLayer || !activeLayer.visible) {
+      this.onHiddenLayerBlocked?.();
+      return;
+    }
+
     if (tool === 'bucket') {
       if (gridCell && snap.selectedAssetId) {
-        this.executeBucketFill(gridCell, snap.selectedAssetId, snap.maxSize);
+        this.executeBucketFill(activeLayer.id, gridCell, snap.selectedAssetId, snap.maxSize);
       }
       return;
     }
@@ -136,10 +154,11 @@ export class ToolEngine {
         return;
       }
       this.activeStrokeTool = 'brush';
+      this.activeStrokeLayerId = activeLayer.id;
       this.strokeEntries.clear();
       this.lastBrushCell = null;
       if (gridCell) {
-        this.applyBrushToCell(gridCell, snap.selectedAssetId);
+        this.applyBrushToCell(activeLayer.id, gridCell, snap.selectedAssetId);
         this.lastBrushCell = gridCell;
       }
       return;
@@ -147,19 +166,22 @@ export class ToolEngine {
 
     if (tool === 'eraser') {
       this.activeStrokeTool = 'eraser';
+      this.activeStrokeLayerId = activeLayer.id;
       this.strokeEntries.clear();
       this.lastBrushCell = null;
-      if (hitCubeCoord) {
-        this.applyEraserToCell(hitCubeCoord);
+      if (hitCube && hitCube.layerId === activeLayer.id) {
+        this.applyEraserToCell(activeLayer.id, hitCube.coord);
       }
     }
   }
 
-  onPointerMove(gridCell: GridCoord | null, hitCubeCoord: GridCoord | null): void {
-    if (!this.activeStrokeTool) {
+  onPointerMove(gridCell: GridCoord | null, hitCube: LayerCubeHit | null): void {
+    if (!this.activeStrokeTool || !this.activeStrokeLayerId) {
       return;
     }
     const snap = this.store.getSnapshot();
+    const layerId = this.activeStrokeLayerId;
+
     if (this.activeStrokeTool === 'brush') {
       if (!gridCell || !snap.selectedAssetId) {
         this.lastBrushCell = null;
@@ -172,18 +194,18 @@ export class ToolEngine {
         for (const [u, v] of supercoverLine2D(u0, v0, u1, v1)) {
           const coord = buildCoordFromPlane(grid, u, v);
           if (isWithinBounds(coord, snap.maxSize)) {
-            this.applyBrushToCell(coord, snap.selectedAssetId);
+            this.applyBrushToCell(layerId, coord, snap.selectedAssetId);
           }
         }
       } else {
-        this.applyBrushToCell(gridCell, snap.selectedAssetId);
+        this.applyBrushToCell(layerId, gridCell, snap.selectedAssetId);
       }
       this.lastBrushCell = gridCell;
       return;
     }
 
-    if (this.activeStrokeTool === 'eraser' && hitCubeCoord) {
-      this.applyEraserToCell(hitCubeCoord);
+    if (this.activeStrokeTool === 'eraser' && hitCube && hitCube.layerId === layerId) {
+      this.applyEraserToCell(layerId, hitCube.coord);
     }
   }
 
@@ -196,6 +218,7 @@ export class ToolEngine {
     for (const [key, entry] of this.strokeEntries.entries()) {
       if (entry.prevAssetId !== entry.nextAssetId) {
         diffs.push({
+          layerId: entry.layerId,
           key,
           coord: entry.coord,
           prevAssetId: entry.prevAssetId,
@@ -204,6 +227,7 @@ export class ToolEngine {
       }
     }
     this.activeStrokeTool = null;
+    this.activeStrokeLayerId = null;
     this.strokeEntries.clear();
     this.lastBrushCell = null;
 
@@ -212,13 +236,14 @@ export class ToolEngine {
     }
   }
 
-  private applyBrushToCell(coord: GridCoord, assetId: AssetId): void {
+  private applyBrushToCell(layerId: LayerId, coord: GridCoord, assetId: AssetId): void {
     const project = this.store.getProjectData();
     if (!isWithinBounds(coord, project.maxSize)) {
       return;
     }
+    const layerMap = project.layerCubes.get(layerId);
     const key = toCoordKey(coord);
-    const current = project.cubes.get(key) ?? null;
+    const current = layerMap?.get(key) ?? null;
     if (current === assetId) {
       return;
     }
@@ -227,14 +252,14 @@ export class ToolEngine {
     if (existingEntry) {
       existingEntry.nextAssetId = assetId;
     } else {
-      this.strokeEntries.set(key, { coord, prevAssetId: current, nextAssetId: assetId });
+      this.strokeEntries.set(key, { layerId, coord, prevAssetId: current, nextAssetId: assetId });
     }
     this.store.applyTransientCubes([
-      { key, coord, prevAssetId: current, nextAssetId: assetId }
+      { layerId, key, coord, prevAssetId: current, nextAssetId: assetId }
     ]);
   }
 
-  private applyEraserToCell(coord: GridCoord): void {
+  private applyEraserToCell(layerId: LayerId, coord: GridCoord): void {
     const grid = this.gridController.getGridState();
     const normalAxis = getNormalAxis(grid.plane);
     if (coord[normalAxis] !== grid.offset) {
@@ -242,8 +267,9 @@ export class ToolEngine {
     }
 
     const project = this.store.getProjectData();
+    const layerMap = project.layerCubes.get(layerId);
     const key = toCoordKey(coord);
-    const current = project.cubes.get(key) ?? null;
+    const current = layerMap?.get(key) ?? null;
     if (current === null) {
       return;
     }
@@ -252,18 +278,23 @@ export class ToolEngine {
     if (existingEntry) {
       existingEntry.nextAssetId = null;
     } else {
-      this.strokeEntries.set(key, { coord, prevAssetId: current, nextAssetId: null });
+      this.strokeEntries.set(key, { layerId, coord, prevAssetId: current, nextAssetId: null });
     }
     this.store.applyTransientCubes([
-      { key, coord, prevAssetId: current, nextAssetId: null }
+      { layerId, key, coord, prevAssetId: current, nextAssetId: null }
     ]);
   }
 
   /**
-   * 4-neighbor BFS flood fill restricted to the currently active 2D grid slice (FR-012).
-   * Does nothing if the starting cell is already occupied.
+   * 4-neighbor BFS flood fill restricted to the currently active 2D grid slice
+   * and the active layer only (FR-012, R003:FR-004).
    */
-  private executeBucketFill(startCell: GridCoord, assetId: AssetId, maxSize: GridSize): void {
+  private executeBucketFill(
+    layerId: LayerId,
+    startCell: GridCoord,
+    assetId: AssetId,
+    maxSize: GridSize
+  ): void {
     const grid = this.gridController.getGridState();
     const normalAxis = getNormalAxis(grid.plane);
     if (startCell[normalAxis] !== grid.offset || !isWithinBounds(startCell, maxSize)) {
@@ -271,9 +302,9 @@ export class ToolEngine {
     }
 
     const project = this.store.getProjectData();
+    const layerMap = project.layerCubes.get(layerId);
     const startKey = toCoordKey(startCell);
-    if (project.cubes.has(startKey)) {
-      // Occupied start cell: no-op per FR-012 specification
+    if (layerMap?.has(startKey)) {
       return;
     }
 
@@ -301,6 +332,7 @@ export class ToolEngine {
       const coord = buildCoordFromPlane(grid, u, v);
       const key = toCoordKey(coord);
       diffs.push({
+        layerId,
         key,
         coord,
         prevAssetId: null,
@@ -318,7 +350,7 @@ export class ToolEngine {
           continue;
         }
         const neighborCoord = buildCoordFromPlane(grid, nu, nv);
-        if (project.cubes.has(toCoordKey(neighborCoord))) {
+        if (layerMap?.has(toCoordKey(neighborCoord))) {
           continue;
         }
         visited[idx] = 1;

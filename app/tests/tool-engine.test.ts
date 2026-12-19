@@ -3,7 +3,7 @@ import { EditorStore } from '../src/core/editor-store.ts';
 import { GridController } from '../src/core/grid-controller.ts';
 import { supercoverLine2D, ToolEngine } from '../src/core/tool-engine.ts';
 import { TextureAssetManager, type TextureUrlAdapter } from '../src/model/texture-manager.ts';
-import { toCoordKey } from '../src/model/types.ts';
+import { DEFAULT_LAYER_ID, toCoordKey } from '../src/model/types.ts';
 
 function setup(size = { x: 8, y: 8, z: 8 }) {
   const adapter: TextureUrlAdapter = {
@@ -122,15 +122,15 @@ describe('ToolEngine', () => {
     expect(store.getSnapshot().selectedAssetId).toBe(assetB);
     expect(store.getSnapshot().activeTool).toBe('pick');
 
-    tools.onPointerDown(null, { x: 1, y: 0, z: 0 });
+    tools.onPointerDown(null, { layerId: DEFAULT_LAYER_ID, coord: { x: 1, y: 0, z: 0 } });
     expect(store.getSnapshot().selectedAssetId).toBe(assetA);
     expect(store.getSnapshot().activeTool).toBe('brush');
 
     // Erase cubes at y=0 ((0,0,0) and (1,0,0)), while off-grid cube at (0,1,0) must NOT be deleted
     tools.setActiveTool('eraser');
-    tools.onPointerDown(null, { x: 0, y: 0, z: 0 });
-    tools.onPointerMove(null, { x: 0, y: 1, z: 0 });
-    tools.onPointerMove(null, { x: 1, y: 0, z: 0 });
+    tools.onPointerDown(null, { layerId: DEFAULT_LAYER_ID, coord: { x: 0, y: 0, z: 0 } });
+    tools.onPointerMove(null, { layerId: DEFAULT_LAYER_ID, coord: { x: 0, y: 1, z: 0 } });
+    tools.onPointerMove(null, { layerId: DEFAULT_LAYER_ID, coord: { x: 1, y: 0, z: 0 } });
     tools.onPointerUp();
 
     expect(store.getSnapshot().cubes.has(toCoordKey({ x: 0, y: 0, z: 0 }))).toBe(false);
@@ -149,5 +149,60 @@ describe('ToolEngine', () => {
 
     expect(store.getSnapshot().cubes.size).toBe(4096);
     expect(elapsedMs).toBeLessThan(100);
+  });
+
+  it('supports overlapping cubes across layers, isolates Bucket/Eraser to active layer, allows Pick on inactive visible layers, and blocks edits on hidden layers (CHG-0006)', () => {
+    const { store, tools } = setup({ x: 4, y: 4, z: 4 });
+    const assetA = store.getSnapshot().selectedAssetId!;
+    const assetB = store.addAsset();
+    let blockedCount = 0;
+    tools.setHiddenLayerBlockedHandler(() => {
+      blockedCount += 1;
+    });
+
+    // Place assetA at (1,0,1) on Layer 1
+    store.selectAsset(assetA);
+    tools.setActiveTool('brush');
+    tools.onPointerDown({ x: 1, y: 0, z: 1 }, null);
+    tools.onPointerUp();
+
+    // Add Layer 2 (becomes active) and place assetB at the SAME coordinate (1,0,1)
+    const layer2Id = store.addLayer();
+    store.selectAsset(assetB);
+    tools.onPointerDown({ x: 1, y: 0, z: 1 }, null);
+    tools.onPointerUp();
+
+    const key = toCoordKey({ x: 1, y: 0, z: 1 });
+    expect(store.getSnapshot().layerCubes.get(DEFAULT_LAYER_ID)?.get(key)).toBe(assetA);
+    expect(store.getSnapshot().layerCubes.get(layer2Id)?.get(key)).toBe(assetB);
+
+    // Eraser targeting Layer 1 hit while Layer 2 is active must NOT erase Layer 1
+    tools.setActiveTool('eraser');
+    tools.onPointerDown(null, { layerId: DEFAULT_LAYER_ID, coord: { x: 1, y: 0, z: 1 } });
+    tools.onPointerUp();
+    expect(store.getSnapshot().layerCubes.get(DEFAULT_LAYER_ID)?.get(key)).toBe(assetA);
+
+    // Pick hitting visible inactive Layer 1 selects assetA and switches to Brush
+    tools.setActiveTool('pick');
+    tools.onPointerDown(null, { layerId: DEFAULT_LAYER_ID, coord: { x: 1, y: 0, z: 1 } });
+    expect(store.getSnapshot().selectedAssetId).toBe(assetA);
+    expect(store.getSnapshot().activeTool).toBe('brush');
+
+    // Bucket on Layer 2 treats only Layer 2 cubes as walls (fills 15 empty cells on Layer 2)
+    tools.setActiveTool('bucket');
+    tools.onPointerDown({ x: 0, y: 0, z: 0 }, null);
+    expect(store.getSnapshot().layerCubes.get(layer2Id)?.size).toBe(16);
+
+    // Hiding active Layer 2 blocks Brush/Bucket/Eraser edits with warning callback
+    store.toggleLayerVisibility(layer2Id);
+    tools.setActiveTool('brush');
+    tools.onPointerDown({ x: 2, y: 0, z: 2 }, null);
+    tools.onPointerUp();
+    tools.setActiveTool('bucket');
+    tools.onPointerDown({ x: 2, y: 0, z: 2 }, null);
+    tools.setActiveTool('eraser');
+    tools.onPointerDown(null, { layerId: layer2Id, coord: { x: 1, y: 0, z: 1 } });
+    tools.onPointerUp();
+    expect(blockedCount).toBe(3);
   });
 });

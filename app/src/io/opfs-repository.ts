@@ -6,7 +6,9 @@ import {
   type AssetId,
   type CoordKey,
   type CubeAsset,
+  type CubeLayer,
   type GridSize,
+  type LayerId,
   type LoadedProjectInput,
   type OpfsProjectDocument,
   type OpfsTextureEntry,
@@ -17,7 +19,8 @@ import {
   buildCubeAssetListForSerialization,
   isPlainRecord,
   isSupportedTextureMime,
-  serializeCubesArray,
+  serializeLayerCubesArray,
+  serializeLayersArray,
   validateCommonProjectPayload
 } from './project-schema.ts';
 
@@ -52,8 +55,9 @@ export interface OpfsSaveInput {
   readonly id: string;
   readonly name: string;
   readonly maxSize: GridSize;
+  readonly layers: readonly CubeLayer[];
   readonly assets: readonly CubeAsset[];
-  readonly cubes: ReadonlyMap<CoordKey, AssetId>;
+  readonly layerCubes: ReadonlyMap<LayerId, ReadonlyMap<CoordKey, AssetId>>;
   readonly thumbnailBlob: Blob | null;
 }
 
@@ -226,8 +230,9 @@ export class OpfsProjectRepository {
       name: normalizedName,
       updatedAt,
       maxSize: { ...input.maxSize },
+      layers: serializeLayersArray(input.layers),
       assets: serializedAssets,
-      cubes: serializeCubesArray(input.cubes)
+      cubes: serializeLayerCubesArray(input.layers, input.layerCubes)
     };
 
     await writeFileAtomically(projectDir, PROJECT_JSON_FILE, JSON.stringify(doc));
@@ -336,8 +341,9 @@ export class OpfsProjectRepository {
           updatedAt
         },
         maxSize: base.maxSize,
+        layers: base.layers,
         assets,
-        cubes: base.cubes
+        layerCubes: base.layerCubes
       };
     } catch (error) {
       rollback();

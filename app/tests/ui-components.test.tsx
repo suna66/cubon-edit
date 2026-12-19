@@ -15,7 +15,7 @@ import {
 import { ProjectJsonCodec } from '../src/io/project-json-codec.ts';
 import { EN_DICTIONARY } from '../src/i18n/en.ts';
 import { TextureAssetManager, type TextureUrlAdapter } from '../src/model/texture-manager.ts';
-import { toCoordKey } from '../src/model/types.ts';
+import { DEFAULT_LAYER_ID, DEFAULT_LAYER_NAME, toCoordKey } from '../src/model/types.ts';
 import { AssetPanel } from '../src/ui/AssetPanel.tsx';
 import { DiscardConfirmDialog, type DiscardConfirmDialogHandle } from '../src/ui/DiscardConfirmDialog.tsx';
 import { EditorProvider, type EditorServices } from '../src/ui/editor-context.tsx';
@@ -289,6 +289,8 @@ describe('React UI components (CHG-0002, REV-001)', () => {
     expect(
       screen.getByRole('button', { name: EN_DICTIONARY.header.increaseLayerLabel })
     ).toBeTruthy();
+    const sliceDisplay = screen.getByText(new RegExp(`^${EN_DICTIONARY.header.offsetLabel}: 0 /`));
+    expect(sliceDisplay.className).toContain('border-0');
   });
 
   it('disables Save button when OPFS is unavailable while allowing Export menu actions (CHG-0004, AC-011)', () => {
@@ -327,8 +329,14 @@ describe('React UI components (CHG-0002, REV-001)', () => {
         id: 'saved-1',
         name: 'Saved Map',
         maxSize: { x: 10, y: 8, z: 10 },
+        layers: [{ id: DEFAULT_LAYER_ID, name: DEFAULT_LAYER_NAME, visible: true }],
         assets: services.store.getSnapshot().assets,
-        cubes: new Map([[toCoordKey({ x: 0, y: 0, z: 0 }), services.store.getSnapshot().assets[0]!.id]]),
+        layerCubes: new Map([
+          [
+            DEFAULT_LAYER_ID,
+            new Map([[toCoordKey({ x: 0, y: 0, z: 0 }), services.store.getSnapshot().assets[0]!.id]])
+          ]
+        ]),
         thumbnailBlob: null
       },
       services.textureManager
@@ -379,6 +387,7 @@ describe('React UI components (CHG-0002, REV-001)', () => {
       {
         projectName: 'Imported Town',
         maxSize: { x: 12, y: 6, z: 12 },
+        layers: [{ id: DEFAULT_LAYER_ID, name: DEFAULT_LAYER_NAME, visible: true }],
         assets: [
           {
             id: 'asset-1',
@@ -389,7 +398,7 @@ describe('React UI components (CHG-0002, REV-001)', () => {
             keys: { key0: 'road', key1: '', key2: '', key3: '', key4: '', key5: '' }
           }
         ],
-        cubes: new Map([[toCoordKey({ x: 1, y: 0, z: 1 }), 'asset-1']])
+        layerCubes: new Map([[DEFAULT_LAYER_ID, new Map([[toCoordKey({ x: 1, y: 0, z: 1 }), 'asset-1']])]])
       },
       services.textureManager,
       { embedTextures: false }
@@ -545,5 +554,57 @@ describe('React UI components (CHG-0002, REV-001)', () => {
     expect(
       (screen.getByLabelText(EN_DICTIONARY.propertyPanel.nameLabel) as HTMLInputElement).value
     ).toBe(services.store.getSnapshot().assets.find((a) => a.id === assetBId)!.name);
+  });
+
+  it('switches between Properties and Layers tabs, flushes pending edits, and manages layers in LayersPanel (CHG-0006)', () => {
+    const { services } = createServices();
+    const assetA = services.store.getSnapshot().assets[0]!;
+
+    render(
+      <ToastProvider>
+        <EditorProvider injectedServices={services}>
+          <PropertyPanel />
+        </EditorProvider>
+      </ToastProvider>
+    );
+
+    const propertiesTab = screen.getByRole('tab', {
+      name: EN_DICTIONARY.layersPanel.propertiesTabLabel
+    });
+    const layersTab = screen.getByRole('tab', {
+      name: EN_DICTIONARY.layersPanel.tabLabel
+    });
+    expect(propertiesTab.getAttribute('aria-selected')).toBe('true');
+
+    // Start editing asset color without blur, then switch to Layers tab -> pending edit must flush
+    const colorPicker = screen.getByLabelText(EN_DICTIONARY.propertyPanel.colorLabel, {
+      selector: 'input[type="color"]'
+    });
+    fireEvent.pointerDown(colorPicker);
+    fireEvent.change(colorPicker, { target: { value: '#00ff88' } });
+
+    fireEvent.click(layersTab);
+    expect(layersTab.getAttribute('aria-selected')).toBe('true');
+    expect(services.store.getSnapshot().assets.find((a) => a.id === assetA.id)!.color).toBe(
+      '#00ff88'
+    );
+
+    // Add Layer from LayersPanel
+    fireEvent.click(screen.getByRole('button', { name: EN_DICTIONARY.layersPanel.addLayer }));
+    expect(services.store.getSnapshot().layers).toHaveLength(2);
+
+    // Toggle dimming checkbox
+    const dimToggle = screen.getByRole('checkbox', {
+      name: EN_DICTIONARY.layersPanel.dimInactiveLabel
+    }) as HTMLInputElement;
+    expect(dimToggle.checked).toBe(true);
+    fireEvent.click(dimToggle);
+    expect(services.store.getSnapshot().dimInactiveLayers).toBe(false);
+    expect(dimToggle.checked).toBe(false);
+
+    // Switch back to Properties tab
+    fireEvent.click(propertiesTab);
+    expect(propertiesTab.getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByLabelText(EN_DICTIONARY.propertyPanel.nameLabel)).toBeTruthy();
   });
 });

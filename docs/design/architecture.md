@@ -1,11 +1,11 @@
 # システム設計 (System Design)
 
 ## Scope
-- **対象範囲**: ブラウザ上で動作する3Dキューブレベルエディタ「cube-edit」のクライアントアプリケーション全体（ドメイン状態管理、編集アルゴリズム、WebGPU/WebGL2 3Dビューポート描画、React + Tailwind CSS + daisyUI 4領域UI、入力制御、OPFS プロジェクト永続化、JSON Export/Import、および glb Export）。
+- **対象範囲**: ブラウザ上で動作する3Dキューブレベルエディタ「cube-edit」のクライアントアプリケーション全体（ドメイン状態管理、レイヤー重ね描き管理、編集アルゴリズム、WebGPU/WebGL2 3Dビューポート描画、React + Tailwind CSS + daisyUI 4領域UI、入力制御、OPFS プロジェクト永続化、JSON Export/Import、および glb Export）。
 - **対象外**: バックエンドAPI、認証・認可、クラウド同期、glb インポート、テクスチャエフェクト処理、多言語切替UI（初回は英語固定）。
 
 ## DES-ARCH-001 Overall architecture
-- **対応要件**: `FR-002`, `FR-003`, `FR-014`, `NFR-001`, `NFR-003`, `NFR-004`, `R002:FR-001`〜`FR-010`, `R002:NFR-001`〜`NFR-004`
+- **対応要件**: `FR-002`, `FR-003`, `FR-014`, `NFR-001`, `NFR-003`, `NFR-004`, `R002:FR-001`〜`FR-010`, `R002:NFR-001`〜`NFR-004`, `R003:FR-001`〜`FR-007`, `R003:NFR-001`〜`NFR-003`
 - **目的**: Three.js (`WebGPURenderer`) の描画詳細・React UI・編集ドメインロジック・OPFS 永続化および JSON/glb 入出力パイプラインを疎結合に分離し、60fpsの操作性を維持しつつデータ保全性と拡張性に耐える構造を定義する。
 
 ### レイヤ構成と依存方向
@@ -17,7 +17,7 @@ flowchart TB
         Header["HeaderMenu (Home, Save, Export, Undo/Redo, Grid, Tools)"]
         Dialogs["ProjectListDialog (Load/New/Import/Delete) & Export/Save/Discard Dialogs"]
         Assets["AssetPanel (Add/Delete/Select)"]
-        Props["PropertyPanel (Color, Opacity, Texture, Custom Keys)"]
+        Props["RightPanel (Properties / Layers Tabs, Collapsible)"]
         Host["ViewportHost (Ref Mount & StrictMode Guard)"]
         Toast["Error / Warning Toast"]
     end
@@ -43,7 +43,7 @@ flowchart TB
     end
 
     subgraph Data["Data Model (DES-DATA-001..004)"]
-        Project["ProjectState (meta, maxSize, assets, cubes)"]
+        Project["ProjectState (meta, maxSize, assets, layers, layerCubes)"]
         TexMgr["TextureAssetManager (Validation, Blob Store & ObjectURL RefCount)"]
     end
 

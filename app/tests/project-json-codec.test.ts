@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ProjectJsonCodec } from '../src/io/project-json-codec.ts';
 import { TextureAssetManager, type TextureUrlAdapter } from '../src/model/texture-manager.ts';
-import { toCoordKey, type CubeAsset } from '../src/model/types.ts';
+import { DEFAULT_LAYER_ID, DEFAULT_LAYER_NAME, toCoordKey, type CubeAsset } from '../src/model/types.ts';
 
 function createMockTextureManager(decodeResult = true) {
   let seq = 1;
@@ -40,15 +40,22 @@ describe('ProjectJsonCodec (R002:FR-005..FR-007, NFR-003)', () => {
       {
         projectName: 'Fortress',
         maxSize: { x: 20, y: 10, z: 20 },
+        layers: [
+          { id: DEFAULT_LAYER_ID, name: DEFAULT_LAYER_NAME, visible: true },
+          { id: 'layer-2', name: 'Overlay', visible: false }
+        ],
         assets,
-        cubes: new Map([[coord, 'asset-1']])
+        layerCubes: new Map([
+          [DEFAULT_LAYER_ID, new Map([[coord, 'asset-1']])],
+          ['layer-2', new Map([[coord, 'asset-1']])]
+        ])
       },
       manager,
       { embedTextures: true }
     );
 
     const parsedObj = JSON.parse(jsonText) as Record<string, unknown>;
-    expect(parsedObj.schemaVersion).toBe(1);
+    expect(parsedObj.schemaVersion).toBe(2);
 
     const { manager: importMgr } = createMockTextureManager();
     const imported = await codec.parseAndValidate(jsonText, 'fallback', importMgr);
@@ -57,10 +64,15 @@ describe('ProjectJsonCodec (R002:FR-005..FR-007, NFR-003)', () => {
 
     expect(imported.projectName).toBe('Fortress');
     expect(imported.maxSize).toEqual({ x: 20, y: 10, z: 20 });
+    expect(imported.layers).toEqual([
+      { id: DEFAULT_LAYER_ID, name: DEFAULT_LAYER_NAME, visible: true },
+      { id: 'layer-2', name: 'Overlay', visible: false }
+    ]);
     expect(imported.assets[0]!.keys.key0).toBe('solid');
     expect(imported.assets[0]!.keys.key1).toBe('destructible');
     expect(imported.assets[0]!.texture?.fileName).toBe('wall.png');
-    expect(imported.cubes.get(coord)).toBe('asset-1');
+    expect(imported.layerCubes.get(DEFAULT_LAYER_ID)?.get(coord)).toBe('asset-1');
+    expect(imported.layerCubes.get('layer-2')?.get(coord)).toBe('asset-1');
     expect(imported.missingTextureFileNames).toEqual([]);
   });
 
@@ -78,6 +90,7 @@ describe('ProjectJsonCodec (R002:FR-005..FR-007, NFR-003)', () => {
       {
         projectName: 'Cabin',
         maxSize: { x: 16, y: 16, z: 16 },
+        layers: [{ id: DEFAULT_LAYER_ID, name: DEFAULT_LAYER_NAME, visible: true }],
         assets: [
           {
             id: 'asset-1',
@@ -88,7 +101,7 @@ describe('ProjectJsonCodec (R002:FR-005..FR-007, NFR-003)', () => {
             keys: { key0: '', key1: '', key2: '', key3: '', key4: '', key5: '' }
           }
         ],
-        cubes: new Map()
+        layerCubes: new Map([[DEFAULT_LAYER_ID, new Map()]])
       },
       manager,
       { embedTextures: false }
@@ -179,5 +192,58 @@ describe('ProjectJsonCodec (R002:FR-005..FR-007, NFR-003)', () => {
     );
     expect(badSecondTex.ok).toBe(false);
     expect(revoked).toContain('blob:json-tex-1');
+  });
+
+  it('auto-migrates legacy schemaVersion 1 JSON into Layer 1 and rejects duplicate/invalid layer refs (CHG-0006)', async () => {
+    const codec = new ProjectJsonCodec();
+    const { manager } = createMockTextureManager();
+
+    const v1Json = JSON.stringify({
+      schemaVersion: 1,
+      projectName: 'Legacy Map',
+      maxSize: { x: 8, y: 8, z: 8 },
+      assets: [{ id: 'a1', name: 'Block', color: '#445566', opacity: 100, texture: null }],
+      cubes: [{ x: 1, y: 2, z: 3, assetId: 'a1' }]
+    });
+    const migrated = await codec.parseAndValidate(v1Json, 'fallback', manager);
+    expect(migrated.ok).toBe(true);
+    if (!migrated.ok) return;
+    expect(migrated.layers).toEqual([
+      { id: DEFAULT_LAYER_ID, name: DEFAULT_LAYER_NAME, visible: true }
+    ]);
+    expect(migrated.layerCubes.get(DEFAULT_LAYER_ID)?.get(toCoordKey({ x: 1, y: 2, z: 3 }))).toBe(
+      'a1'
+    );
+
+    const invalidLayerRef = await codec.parseAndValidate(
+      JSON.stringify({
+        schemaVersion: 2,
+        maxSize: { x: 8, y: 8, z: 8 },
+        layers: [{ id: 'layer-1', name: 'Layer 1', visible: true }],
+        assets: [{ id: 'a1', name: 'Block', color: '#ffffff', opacity: 100, texture: null }],
+        cubes: [{ layerId: 'layer-missing', x: 0, y: 0, z: 0, assetId: 'a1' }]
+      }),
+      'fallback',
+      manager
+    );
+    expect(invalidLayerRef.ok).toBe(false);
+    if (!invalidLayerRef.ok) expect(invalidLayerRef.errorCode).toBe('INVALID_CUBE_REF');
+
+    const dupCoordSameLayer = await codec.parseAndValidate(
+      JSON.stringify({
+        schemaVersion: 2,
+        maxSize: { x: 8, y: 8, z: 8 },
+        layers: [{ id: 'layer-1', name: 'Layer 1', visible: true }],
+        assets: [{ id: 'a1', name: 'Block', color: '#ffffff', opacity: 100, texture: null }],
+        cubes: [
+          { layerId: 'layer-1', x: 0, y: 0, z: 0, assetId: 'a1' },
+          { layerId: 'layer-1', x: 0, y: 0, z: 0, assetId: 'a1' }
+        ]
+      }),
+      'fallback',
+      manager
+    );
+    expect(dupCoordSameLayer.ok).toBe(false);
+    if (!dupCoordSameLayer.ok) expect(dupCoordSameLayer.errorCode).toBe('INVALID_CUBE_REF');
   });
 });

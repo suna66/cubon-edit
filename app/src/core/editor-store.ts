@@ -6,6 +6,8 @@ import {
   cloneAssetKeys,
   createDefaultAssetKeys,
   DEFAULT_GRID_SIZE,
+  DEFAULT_LAYER_ID,
+  DEFAULT_LAYER_NAME,
   DEFAULT_PROJECT_NAME,
   GRID_MAX_SIZE,
   GRID_MIN_SIZE,
@@ -18,9 +20,11 @@ import {
   type CubeAsset,
   type CubeAssetKeys,
   type CubeDiff,
+  type CubeLayer,
   type EditorCommand,
   type EditorSnapshot,
   type GridSize,
+  type LayerId,
   type LoadedProjectInput,
   type ProjectData,
   type StoreChangeEvent,
@@ -28,26 +32,35 @@ import {
 } from '../model/types.ts';
 import {
   AddAssetCommand,
+  AddLayerCommand,
   BatchCubeChangeCommand,
   DeleteAssetCommand,
+  DeleteLayerCommand,
+  RenameLayerCommand,
+  ReorderLayerCommand,
+  ToggleLayerVisibilityCommand,
   UpdateAssetCommand,
-  type AssetPatch
+  type AssetPatch,
+  type RemovedCubeRef
 } from './commands.ts';
 
 export type ProjectCreateResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly errors: Partial<Record<'x' | 'y' | 'z', string>> };
 
-const DEFAULT_SWATCH_COLORS = ['#4f86f7', '#5ec269', '#f2b749', '#e56b6f', '#9b72cf', '#ffffff'];
-
 interface StateTransition {
   readonly beforeStateId: number;
   readonly afterStateId: number;
 }
 
+const DEFAULT_SWATCH_COLORS = ['#4f86f7', '#5ec269', '#f2b749', '#e56b6f', '#9b72cf', '#ffffff'];
+const EMPTY_CUBE_MAP: ReadonlyMap<CoordKey, AssetId> = new Map();
+
 export class EditorStore {
   private project: ProjectData;
   private selectedAssetId: AssetId | null = null;
+  private activeLayerId: LayerId = DEFAULT_LAYER_ID;
+  private dimInactiveLayers = true;
   private activeTool: ToolType = 'brush';
   private undoStack: EditorCommand[] = [];
   private redoStack: EditorCommand[] = [];
@@ -57,6 +70,7 @@ export class EditorStore {
   private currentStateId = 1;
   private savedStateId: number | null = 1;
   private nextAssetCounter = 1;
+  private nextLayerCounter = 2;
   private readonly listeners = new Set<(event: StoreChangeEvent) => void>();
   private readonly textureManager: TextureAssetManager;
   private readonly dict: UIDictionary;
@@ -75,6 +89,7 @@ export class EditorStore {
 
   private buildInitialProject(size: GridSize, name: string): ProjectData {
     this.nextAssetCounter = 1;
+    this.nextLayerCounter = 2;
     const defaultId = `asset-${this.nextAssetCounter}`;
     const defaultAsset: CubeAsset = {
       id: defaultId,
@@ -86,8 +101,20 @@ export class EditorStore {
     };
     this.nextAssetCounter += 1;
 
+    const defaultLayer: CubeLayer = {
+      id: DEFAULT_LAYER_ID,
+      name: DEFAULT_LAYER_NAME,
+      visible: true
+    };
+
     const assets = new Map<AssetId, CubeAsset>([[defaultId, defaultAsset]]);
+    const layers = new Map<LayerId, CubeLayer>([[defaultLayer.id, defaultLayer]]);
+    const layerCubes = new Map<LayerId, Map<CoordKey, AssetId>>([[defaultLayer.id, new Map()]]);
+
     this.selectedAssetId = defaultId;
+    this.activeLayerId = defaultLayer.id;
+    this.dimInactiveLayers = true;
+
     return {
       meta: {
         id: null,
@@ -97,7 +124,9 @@ export class EditorStore {
       maxSize: { ...size },
       assets,
       assetOrder: [defaultId],
-      cubes: new Map()
+      layers,
+      layerOrder: [defaultLayer.id],
+      layerCubes
     };
   }
 
@@ -113,13 +142,25 @@ export class EditorStore {
         assets.push({ ...asset, keys: cloneAssetKeys(asset.keys) });
       }
     }
+    const layers: CubeLayer[] = [];
+    for (const id of this.project.layerOrder) {
+      const layer = this.project.layers.get(id);
+      if (layer) {
+        layers.push({ ...layer });
+      }
+    }
+    const activeCubes = this.project.layerCubes.get(this.activeLayerId) ?? EMPTY_CUBE_MAP;
     return {
       projectId: this.project.meta.id,
       projectName: this.project.meta.name,
       isDirty: this.isDirty(),
       maxSize: this.project.maxSize,
+      layers,
+      activeLayerId: this.activeLayerId,
+      dimInactiveLayers: this.dimInactiveLayers,
+      layerCubes: this.project.layerCubes,
       assets,
-      cubes: this.project.cubes,
+      cubes: activeCubes,
       selectedAssetId: this.selectedAssetId,
       activeTool: this.activeTool,
       canUndo: this.undoStack.length > 0,
@@ -134,6 +175,15 @@ export class EditorStore {
 
   getProjectData(): Readonly<ProjectData> {
     return this.project;
+  }
+
+  getActiveLayer(): CubeLayer | null {
+    const layer = this.project.layers.get(this.activeLayerId);
+    return layer ? { ...layer } : null;
+  }
+
+  getActiveLayerCubes(): ReadonlyMap<CoordKey, AssetId> {
+    return this.project.layerCubes.get(this.activeLayerId) ?? EMPTY_CUBE_MAP;
   }
 
   getSelectedAsset(): CubeAsset | null {
@@ -187,7 +237,6 @@ export class EditorStore {
   }
 
   loadProject(input: LoadedProjectInput, options?: { readonly markDirty?: boolean }): void {
-    // Retain newly imported/loaded textures before releasing old ones so shared IDs cannot prematurely drop
     for (const asset of input.assets) {
       this.textureManager.retain(asset.texture);
     }
@@ -213,8 +262,34 @@ export class EditorStore {
       }
     }
 
+    const layers = new Map<LayerId, CubeLayer>();
+    const layerOrder: LayerId[] = [];
+    const layerCubes = new Map<LayerId, Map<CoordKey, AssetId>>();
+    let maxLayerNumber = 0;
+
+    const inputLayers =
+      input.layers.length > 0
+        ? input.layers
+        : [{ id: DEFAULT_LAYER_ID, name: DEFAULT_LAYER_NAME, visible: true }];
+
+    for (const layer of inputLayers) {
+      layers.set(layer.id, { ...layer });
+      layerOrder.push(layer.id);
+      const sourceMap = input.layerCubes.get(layer.id);
+      layerCubes.set(layer.id, sourceMap ? new Map(sourceMap) : new Map());
+
+      const match = /^layer-(\d+)$/.exec(layer.id);
+      if (match && match[1]) {
+        maxLayerNumber = Math.max(maxLayerNumber, Number(match[1]));
+      }
+    }
+
     this.nextAssetCounter = Math.max(maxAssetNumber + 1, assetOrder.length + 1);
+    this.nextLayerCounter = Math.max(maxLayerNumber + 1, layerOrder.length + 1);
     this.selectedAssetId = assetOrder[0] ?? null;
+    this.activeLayerId = layerOrder[0] ?? DEFAULT_LAYER_ID;
+    this.dimInactiveLayers = true;
+
     this.project = {
       meta: {
         id: input.meta.id,
@@ -224,7 +299,9 @@ export class EditorStore {
       maxSize: { ...input.maxSize },
       assets,
       assetOrder,
-      cubes: new Map(input.cubes)
+      layers,
+      layerOrder,
+      layerCubes
     };
     this.currentStateId = ++this.stateCounter;
     this.savedStateId = options?.markDirty ? null : this.currentStateId;
@@ -265,6 +342,106 @@ export class EditorStore {
     this.emit({ type: 'tool-changed', snapshot: this.refreshSnapshot() });
   }
 
+  setDimInactiveLayers(dim: boolean): void {
+    if (this.dimInactiveLayers === dim) {
+      return;
+    }
+    this.dimInactiveLayers = dim;
+    this.emit({
+      type: 'layers-updated',
+      removedLayerIds: [],
+      rebuildCubes: false,
+      snapshot: this.refreshSnapshot()
+    });
+  }
+
+  addLayer(): LayerId {
+    let index = this.nextLayerCounter;
+    while (this.project.layers.has(`layer-${index}`)) {
+      index += 1;
+    }
+    this.nextLayerCounter = index + 1;
+    const layer: CubeLayer = {
+      id: `layer-${index}`,
+      name: this.dict.layersPanel.defaultLayerName(index),
+      visible: true
+    };
+    this.executeCommand(new AddLayerCommand(layer, this.activeLayerId));
+    return layer.id;
+  }
+
+  selectLayer(layerId: LayerId): void {
+    if (!this.project.layers.has(layerId) || this.activeLayerId === layerId) {
+      return;
+    }
+    this.activeLayerId = layerId;
+    this.emit({
+      type: 'layers-updated',
+      removedLayerIds: [],
+      rebuildCubes: false,
+      snapshot: this.refreshSnapshot()
+    });
+  }
+
+  renameLayer(layerId: LayerId, name: string): void {
+    const layer = this.project.layers.get(layerId);
+    if (!layer) {
+      return;
+    }
+    const trimmed = name.trim();
+    if (!trimmed || trimmed === layer.name) {
+      return;
+    }
+    this.executeCommand(new RenameLayerCommand(layerId, layer.name, trimmed));
+  }
+
+  toggleLayerVisibility(layerId: LayerId): void {
+    const layer = this.project.layers.get(layerId);
+    if (!layer) {
+      return;
+    }
+    this.executeCommand(new ToggleLayerVisibilityCommand(layerId, layer.visible, !layer.visible));
+  }
+
+  moveLayer(layerId: LayerId, direction: 'up' | 'down'): void {
+    const fromIndex = this.project.layerOrder.indexOf(layerId);
+    if (fromIndex < 0) {
+      return;
+    }
+    const toIndex = direction === 'up' ? fromIndex - 1 : fromIndex + 1;
+    if (toIndex < 0 || toIndex >= this.project.layerOrder.length) {
+      return;
+    }
+    this.executeCommand(new ReorderLayerCommand(layerId, fromIndex, toIndex));
+  }
+
+  countCubesInLayer(layerId: LayerId): number {
+    return this.project.layerCubes.get(layerId)?.size ?? 0;
+  }
+
+  deleteLayer(layerId: LayerId): boolean {
+    if (this.project.layerOrder.length <= 1) {
+      return false;
+    }
+    const layer = this.project.layers.get(layerId);
+    if (!layer) {
+      return false;
+    }
+    const orderIndex = this.project.layerOrder.indexOf(layerId);
+    const cubesMap = this.project.layerCubes.get(layerId) ?? EMPTY_CUBE_MAP;
+
+    let nextActive = this.activeLayerId;
+    if (this.activeLayerId === layerId) {
+      const remaining = this.project.layerOrder.filter((id) => id !== layerId);
+      const nextIdx = Math.min(orderIndex, remaining.length - 1);
+      nextActive = remaining[nextIdx] ?? remaining[0]!;
+    }
+    this.executeCommand(
+      new DeleteLayerCommand(layer, orderIndex, cubesMap, this.activeLayerId, nextActive)
+    );
+    return true;
+  }
+
   selectAsset(assetId: AssetId | null): void {
     if (assetId !== null && !this.project.assets.has(assetId)) {
       return;
@@ -296,10 +473,6 @@ export class EditorStore {
     return newAsset.id;
   }
 
-  /**
-   * Applies visual property changes immediately without recording an undo entry yet
-   * (used during continuous color/opacity dragging).
-   */
   previewAssetMaterial(assetId: AssetId, patch: Partial<AssetPatch>): void {
     const asset = this.project.assets.get(assetId);
     if (!asset) {
@@ -382,9 +555,11 @@ export class EditorStore {
 
   countCubesUsingAsset(assetId: AssetId): number {
     let count = 0;
-    for (const placedAssetId of this.project.cubes.values()) {
-      if (placedAssetId === assetId) {
-        count += 1;
+    for (const cubes of this.project.layerCubes.values()) {
+      for (const placedAssetId of cubes.values()) {
+        if (placedAssetId === assetId) {
+          count += 1;
+        }
       }
     }
     return count;
@@ -396,10 +571,12 @@ export class EditorStore {
       return;
     }
     const orderIndex = this.project.assetOrder.indexOf(assetId);
-    const removedKeys: CoordKey[] = [];
-    for (const [key, placedId] of this.project.cubes.entries()) {
-      if (placedId === assetId) {
-        removedKeys.push(key);
+    const removedEntries: RemovedCubeRef[] = [];
+    for (const [layerId, cubes] of this.project.layerCubes.entries()) {
+      for (const [key, placedId] of cubes.entries()) {
+        if (placedId === assetId) {
+          removedEntries.push({ layerId, key });
+        }
       }
     }
     let nextSelected = this.selectedAssetId;
@@ -415,7 +592,7 @@ export class EditorStore {
     const cmd = new DeleteAssetCommand(
       asset,
       orderIndex,
-      removedKeys,
+      removedEntries,
       this.selectedAssetId,
       nextSelected,
       this.textureManager
@@ -423,27 +600,25 @@ export class EditorStore {
     this.executeCommand(cmd);
   }
 
-  /**
-   * Mutates cubes immediately during an interactive drag stroke without creating
-   * an undo entry yet; emits incremental diff events for smooth rendering.
-   */
   applyTransientCubes(diffs: readonly CubeDiff[]): void {
     if (diffs.length === 0) {
       return;
     }
     for (const diff of diffs) {
+      let map = this.project.layerCubes.get(diff.layerId);
+      if (!map) {
+        map = new Map();
+        this.project.layerCubes.set(diff.layerId, map);
+      }
       if (diff.nextAssetId === null) {
-        this.project.cubes.delete(diff.key);
+        map.delete(diff.key);
       } else {
-        this.project.cubes.set(diff.key, diff.nextAssetId);
+        map.set(diff.key, diff.nextAssetId);
       }
     }
     this.emit({ type: 'cubes-diff', diffs, snapshot: this.refreshSnapshot() });
   }
 
-  /**
-   * Records a stroke whose cube mutations were already applied transiently.
-   */
   recordCompletedStroke(label: string, diffs: readonly CubeDiff[]): void {
     if (diffs.length === 0) {
       return;
@@ -504,8 +679,18 @@ export class EditorStore {
     if (diff.selectedAssetId !== undefined) {
       this.selectedAssetId = diff.selectedAssetId;
     }
+    if (diff.activeLayerId !== undefined && this.project.layers.has(diff.activeLayerId)) {
+      this.activeLayerId = diff.activeLayerId;
+    }
     const snapshot = this.refreshSnapshot();
-    if (diff.assetsChanged) {
+    if (diff.layersChanged) {
+      this.emit({
+        type: 'layers-updated',
+        removedLayerIds: diff.removedLayerIds ?? [],
+        rebuildCubes: diff.cubeDiffs.length > 0,
+        snapshot
+      });
+    } else if (diff.assetsChanged) {
       this.emit({
         type: 'assets-updated',
         removedAssetIds: diff.removedAssetIds,

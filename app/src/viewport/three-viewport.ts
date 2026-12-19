@@ -1,9 +1,10 @@
 import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { ToolEngine } from '../core/tool-engine.ts';
+import type { LayerCubeHit, ToolEngine } from '../core/tool-engine.ts';
 import { EN_DICTIONARY, type UIDictionary } from '../i18n/en.ts';
 import {
   DEFAULT_GRID_SIZE,
+  DEFAULT_LAYER_ID,
   getNormalAxis,
   getPlaneAxes,
   isWithinBounds,
@@ -13,8 +14,10 @@ import {
   type CoordKey,
   type CubeAsset,
   type CubeDiff,
+  type CubeLayer,
   type GridCoord,
   type GridSize,
+  type LayerId,
   type ToolType
 } from '../model/types.ts';
 import { AxisGizmo } from './axis-gizmo.ts';
@@ -73,6 +76,7 @@ export class ThreeViewport {
   private currentMaxSize: GridSize = { ...DEFAULT_GRID_SIZE };
   private currentGridState: ActiveGridState = { plane: 'XZ', offset: 0 };
   private currentTool: ToolType = 'brush';
+  private currentActiveLayerId: LayerId = DEFAULT_LAYER_ID;
   private isLeftToolPointerActive = false;
   private lastEraserClientPos: { x: number; y: number } | null = null;
   private cleanupEvents: (() => void) | null = null;
@@ -262,7 +266,7 @@ export class ThreeViewport {
 
   private pickTargets(
     event: PointerEvent
-  ): { readonly gridCell: GridCoord | null; readonly hitCube: GridCoord | null } {
+  ): { readonly gridCell: GridCoord | null; readonly hitCube: LayerCubeHit | null } {
     if (!this.renderer) {
       return { gridCell: null, hitCube: null };
     }
@@ -283,12 +287,14 @@ export class ThreeViewport {
       }
     }
 
-    let hitCube: GridCoord | null = null;
-    const cubeTargets = this.cubeMeshManager.getRaycastTargets();
+    let hitCube: LayerCubeHit | null = null;
+    const targetFilter =
+      this.currentTool === 'eraser' ? { layerId: this.currentActiveLayerId } : undefined;
+    const cubeTargets = this.cubeMeshManager.getRaycastTargets(targetFilter);
     if (cubeTargets.length > 0) {
       const cubeHits = this.raycaster.intersectObjects(cubeTargets, false);
       if (cubeHits.length > 0 && cubeHits[0]) {
-        hitCube = this.cubeMeshManager.resolveHitCoord(
+        hitCube = this.cubeMeshManager.resolveHit(
           cubeHits[0].object,
           cubeHits[0].instanceId
         );
@@ -325,15 +331,23 @@ export class ThreeViewport {
     return coord && isWithinBounds(coord, this.currentMaxSize) ? coord : null;
   }
 
-  private updateHoverVisual(gridCell: GridCoord | null, hitCube: GridCoord | null): void {
+  private updateHoverVisual(gridCell: GridCoord | null, hitCube: LayerCubeHit | null): void {
     const mat = this.hoverMesh.material as THREE.MeshBasicMaterial;
     if (this.currentTool === 'eraser') {
       const normalAxis = getNormalAxis(this.currentGridState.plane);
-      if (!hitCube || hitCube[normalAxis] !== this.currentGridState.offset) {
+      if (
+        !hitCube ||
+        hitCube.layerId !== this.currentActiveLayerId ||
+        hitCube.coord[normalAxis] !== this.currentGridState.offset
+      ) {
         this.hoverMesh.visible = false;
         return;
       }
-      this.hoverMesh.position.set(hitCube.x + 0.5, hitCube.y + 0.5, hitCube.z + 0.5);
+      this.hoverMesh.position.set(
+        hitCube.coord.x + 0.5,
+        hitCube.coord.y + 0.5,
+        hitCube.coord.z + 0.5
+      );
       mat.color.setHex(0xff5a5f);
       this.hoverMesh.visible = true;
       return;
@@ -344,7 +358,11 @@ export class ThreeViewport {
         this.hoverMesh.visible = false;
         return;
       }
-      this.hoverMesh.position.set(hitCube.x + 0.5, hitCube.y + 0.5, hitCube.z + 0.5);
+      this.hoverMesh.position.set(
+        hitCube.coord.x + 0.5,
+        hitCube.coord.y + 0.5,
+        hitCube.coord.z + 0.5
+      );
       mat.color.setHex(0xf2b749);
       this.hoverMesh.visible = true;
       return;
@@ -391,10 +409,28 @@ export class ThreeViewport {
   }
 
   rebuildAllCubes(
-    cubes: ReadonlyMap<CoordKey, AssetId>,
+    layers: readonly CubeLayer[],
+    activeLayerId: LayerId,
+    dimInactiveLayers: boolean,
+    layerCubes: ReadonlyMap<LayerId, ReadonlyMap<CoordKey, AssetId>>,
     assetsMap: ReadonlyMap<AssetId, CubeAsset>
   ): void {
-    this.cubeMeshManager.rebuildAll(cubes, assetsMap);
+    this.currentActiveLayerId = activeLayerId;
+    this.cubeMeshManager.rebuildAll(layers, activeLayerId, dimInactiveLayers, layerCubes, assetsMap);
+  }
+
+  syncLayerStates(
+    layers: readonly CubeLayer[],
+    activeLayerId: LayerId,
+    dimInactiveLayers: boolean,
+    assetsMap: ReadonlyMap<AssetId, CubeAsset>
+  ): void {
+    this.currentActiveLayerId = activeLayerId;
+    this.cubeMeshManager.syncLayerStates(layers, activeLayerId, dimInactiveLayers, assetsMap);
+  }
+
+  removeLayerMesh(layerId: LayerId): void {
+    this.cubeMeshManager.removeLayerBuckets(layerId);
   }
 
   syncAssetMaterial(asset: CubeAsset): void {
@@ -402,7 +438,7 @@ export class ThreeViewport {
   }
 
   removeAssetMesh(assetId: AssetId): void {
-    this.cubeMeshManager.removeAssetBucket(assetId);
+    this.cubeMeshManager.removeAssetBuckets(assetId);
   }
 
   resetSceneForNewProject(): void {

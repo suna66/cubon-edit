@@ -2,7 +2,11 @@ export const GRID_MIN_SIZE = 1;
 export const GRID_MAX_SIZE = 64;
 export const DEFAULT_GRID_SIZE: GridSize = { x: 16, y: 16, z: 16 };
 export const DEFAULT_PROJECT_NAME = 'Untitled';
-export const PROJECT_SCHEMA_VERSION = 1 as const;
+export const PROJECT_SCHEMA_VERSION = 2 as const;
+export const LEGACY_PROJECT_SCHEMA_VERSION = 1 as const;
+export const DEFAULT_LAYER_ID = 'layer-1';
+export const DEFAULT_LAYER_NAME = 'Layer 1';
+export const INACTIVE_LAYER_OPACITY_FACTOR = 0.4; // 60% transparent = 40% opaque (R003:FR-002)
 export const PROJECT_THUMBNAIL_SIZE = 64;
 export const MAX_HISTORY_LENGTH = 50;
 export const MAX_TEXTURE_BYTES = 5 * 1024 * 1024;
@@ -30,6 +34,13 @@ export interface GridCoord {
 
 export type CoordKey = string;
 export type AssetId = string;
+export type LayerId = string;
+
+export interface CubeLayer {
+  readonly id: LayerId;
+  name: string;
+  visible: boolean;
+}
 
 export type SupportedTextureMime = 'image/png' | 'image/jpeg' | 'image/webp';
 
@@ -61,7 +72,23 @@ export interface ProjectData {
   readonly maxSize: GridSize;
   readonly assets: Map<AssetId, CubeAsset>;
   readonly assetOrder: AssetId[];
-  readonly cubes: Map<CoordKey, AssetId>;
+  readonly layers: Map<LayerId, CubeLayer>;
+  readonly layerOrder: LayerId[];
+  readonly layerCubes: Map<LayerId, Map<CoordKey, AssetId>>;
+}
+
+export interface SerializedLayer {
+  readonly id: LayerId;
+  readonly name: string;
+  readonly visible: boolean;
+}
+
+export interface SerializedCubeV2 {
+  readonly layerId: LayerId;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly assetId: AssetId;
 }
 
 export interface ProjectSummary {
@@ -79,11 +106,12 @@ export interface OpfsTextureEntry {
 }
 
 export interface OpfsProjectDocument {
-  readonly schemaVersion: 1;
+  readonly schemaVersion: 2;
   readonly id: string;
   readonly name: string;
   readonly updatedAt: string;
   readonly maxSize: GridSize;
+  readonly layers: ReadonlyArray<SerializedLayer>;
   readonly assets: ReadonlyArray<{
     readonly id: AssetId;
     readonly name: string;
@@ -92,12 +120,7 @@ export interface OpfsProjectDocument {
     readonly keys: CubeAssetKeys;
     readonly texture: OpfsTextureEntry | null;
   }>;
-  readonly cubes: ReadonlyArray<{
-    readonly x: number;
-    readonly y: number;
-    readonly z: number;
-    readonly assetId: AssetId;
-  }>;
+  readonly cubes: ReadonlyArray<SerializedCubeV2>;
 }
 
 export type ExportedTexture =
@@ -110,10 +133,11 @@ export type ExportedTexture =
       readonly fileName: string;
     };
 
-export interface ProjectExportJsonV1 {
-  readonly schemaVersion: 1;
+export interface ProjectExportJsonV2 {
+  readonly schemaVersion: 2;
   readonly projectName: string;
   readonly maxSize: GridSize;
+  readonly layers: ReadonlyArray<SerializedLayer>;
   readonly assets: ReadonlyArray<{
     readonly id: AssetId;
     readonly name: string;
@@ -122,19 +146,15 @@ export interface ProjectExportJsonV1 {
     readonly keys: CubeAssetKeys;
     readonly texture: ExportedTexture | null;
   }>;
-  readonly cubes: ReadonlyArray<{
-    readonly x: number;
-    readonly y: number;
-    readonly z: number;
-    readonly assetId: AssetId;
-  }>;
+  readonly cubes: ReadonlyArray<SerializedCubeV2>;
 }
 
 export interface LoadedProjectInput {
   readonly meta: ProjectMetadata;
   readonly maxSize: GridSize;
+  readonly layers: readonly CubeLayer[];
   readonly assets: readonly CubeAsset[];
-  readonly cubes: ReadonlyMap<CoordKey, AssetId>;
+  readonly layerCubes: ReadonlyMap<LayerId, ReadonlyMap<CoordKey, AssetId>>;
 }
 
 export interface ActiveGridState {
@@ -143,6 +163,7 @@ export interface ActiveGridState {
 }
 
 export interface CubeDiff {
+  readonly layerId: LayerId;
   readonly key: CoordKey;
   readonly coord: GridCoord;
   readonly prevAssetId: AssetId | null;
@@ -152,9 +173,12 @@ export interface CubeDiff {
 export interface CommandDiff {
   readonly cubeDiffs: readonly CubeDiff[];
   readonly assetsChanged: boolean;
+  readonly layersChanged?: boolean;
   readonly materialChangedAssetIds: readonly AssetId[];
   readonly removedAssetIds: readonly AssetId[];
+  readonly removedLayerIds?: readonly LayerId[];
   readonly selectedAssetId?: AssetId | null;
+  readonly activeLayerId?: LayerId;
 }
 
 export interface EditorCommand {
@@ -169,7 +193,12 @@ export interface EditorSnapshot {
   readonly projectName: string;
   readonly isDirty: boolean;
   readonly maxSize: GridSize;
+  readonly layers: readonly CubeLayer[];
+  readonly activeLayerId: LayerId;
+  readonly dimInactiveLayers: boolean;
+  readonly layerCubes: ReadonlyMap<LayerId, ReadonlyMap<CoordKey, AssetId>>;
   readonly assets: readonly CubeAsset[];
+  /** Convenience view of the active layer's cube map */
   readonly cubes: ReadonlyMap<CoordKey, AssetId>;
   readonly selectedAssetId: AssetId | null;
   readonly activeTool: ToolType;
@@ -182,6 +211,7 @@ export type StoreChangeEvent =
   | { readonly type: 'cubes-diff'; readonly diffs: readonly CubeDiff[]; readonly snapshot: EditorSnapshot }
   | { readonly type: 'asset-material'; readonly assetId: AssetId; readonly snapshot: EditorSnapshot }
   | { readonly type: 'assets-updated'; readonly removedAssetIds: readonly AssetId[]; readonly rebuildCubes: boolean; readonly snapshot: EditorSnapshot }
+  | { readonly type: 'layers-updated'; readonly removedLayerIds: readonly LayerId[]; readonly rebuildCubes: boolean; readonly snapshot: EditorSnapshot }
   | { readonly type: 'selection-changed'; readonly snapshot: EditorSnapshot }
   | { readonly type: 'tool-changed'; readonly snapshot: EditorSnapshot };
 

@@ -1,39 +1,66 @@
 import * as THREE from 'three/webgpu';
+import type { LayerCubeHit } from '../core/tool-engine.ts';
 import {
+  DEFAULT_LAYER_ID,
   parseCoordKey,
   type AssetId,
   type CoordKey,
   type CubeAsset,
   type CubeDiff,
-  type GridCoord
+  type CubeLayer,
+  type GridCoord,
+  type LayerId
 } from '../model/types.ts';
 import type { MaterialRegistry } from './material-registry.ts';
 
-interface AssetMeshBucket {
+interface LayerAssetBucket {
+  readonly key: string;
+  readonly layerId: LayerId;
+  readonly assetId: AssetId;
   mesh: THREE.InstancedMesh;
   capacity: number;
   coords: CoordKey[];
 }
 
 interface CubeLocation {
-  readonly assetId: AssetId;
+  readonly bucketKey: string;
   readonly instanceId: number;
 }
 
 const INITIAL_CAPACITY = 256;
 
+function makeBucketKey(layerId: LayerId, assetId: AssetId): string {
+  return `${layerId}|${assetId}`;
+}
+
+function makeLocationKey(layerId: LayerId, coordKey: CoordKey): string {
+  return `${layerId}|${coordKey}`;
+}
+
+function computeRenderOrder(isDimmed: boolean, assetOpacity: number): number {
+  // Active opaque (0) -> inactive dimmed (1, depthWrite=false) -> active translucent (2, depthWrite=false)
+  if (isDimmed) {
+    return 1;
+  }
+  return assetOpacity < 100 ? 2 : 0;
+}
+
 /**
- * Renders placed cubes via per-asset THREE.InstancedMesh with O(1) swap-remove
- * and separate renderOrder for transparent assets (ADR-0002, DES-COMP-004).
+ * Renders placed cubes via per-(layerId, assetId) THREE.InstancedMesh with O(1) swap-remove,
+ * per-layer visibility, and inactive-layer transparency variants (ADR-0005, DES-COMP-004).
  */
 export class CubeMeshManager {
   private readonly rootGroup = new THREE.Group();
   private readonly geometry = new THREE.BoxGeometry(1, 1, 1);
-  private readonly buckets = new Map<AssetId, AssetMeshBucket>();
-  private readonly coordToLocation = new Map<CoordKey, CubeLocation>();
-  private readonly meshToAssetId = new Map<THREE.Object3D, AssetId>();
+  private readonly buckets = new Map<string, LayerAssetBucket>();
+  private readonly coordToLocation = new Map<string, CubeLocation>();
+  private readonly meshToBucketKey = new Map<THREE.Object3D, string>();
   private readonly materialRegistry: MaterialRegistry;
   private readonly tempMatrix = new THREE.Matrix4();
+
+  private activeLayerId: LayerId = DEFAULT_LAYER_ID;
+  private dimInactiveLayers = true;
+  private layerVisibility = new Map<LayerId, boolean>([[DEFAULT_LAYER_ID, true]]);
 
   constructor(materialRegistry: MaterialRegistry) {
     this.materialRegistry = materialRegistry;
@@ -43,69 +70,118 @@ export class CubeMeshManager {
     return this.rootGroup;
   }
 
-  getRaycastTargets(): THREE.InstancedMesh[] {
+  getRaycastTargets(options?: { readonly layerId?: LayerId }): THREE.InstancedMesh[] {
     const targets: THREE.InstancedMesh[] = [];
     for (const bucket of this.buckets.values()) {
-      if (bucket.mesh.count > 0) {
-        targets.push(bucket.mesh);
+      if (bucket.mesh.count <= 0 || !bucket.mesh.visible) {
+        continue;
       }
+      if (options?.layerId !== undefined && bucket.layerId !== options.layerId) {
+        continue;
+      }
+      targets.push(bucket.mesh);
     }
     return targets;
   }
 
-  resolveHitCoord(object: THREE.Object3D, instanceId: number | undefined): GridCoord | null {
+  resolveHit(object: THREE.Object3D, instanceId: number | undefined): LayerCubeHit | null {
     if (instanceId === undefined) {
       return null;
     }
-    const assetId = this.meshToAssetId.get(object);
-    if (!assetId) {
+    const key = this.meshToBucketKey.get(object);
+    if (!key) {
       return null;
     }
-    const bucket = this.buckets.get(assetId);
+    const bucket = this.buckets.get(key);
     if (!bucket || instanceId < 0 || instanceId >= bucket.coords.length) {
       return null;
     }
-    const key = bucket.coords[instanceId];
-    return key ? parseCoordKey(key) : null;
+    const coordKey = bucket.coords[instanceId];
+    if (!coordKey) {
+      return null;
+    }
+    return {
+      layerId: bucket.layerId,
+      coord: parseCoordKey(coordKey)
+    };
+  }
+
+  syncLayerStates(
+    layers: readonly CubeLayer[],
+    activeLayerId: LayerId,
+    dimInactiveLayers: boolean,
+    assetsMap: ReadonlyMap<AssetId, CubeAsset>
+  ): void {
+    this.activeLayerId = activeLayerId;
+    this.dimInactiveLayers = dimInactiveLayers;
+    this.layerVisibility.clear();
+    for (const layer of layers) {
+      this.layerVisibility.set(layer.id, layer.visible);
+    }
+
+    for (const bucket of this.buckets.values()) {
+      const visible = this.layerVisibility.get(bucket.layerId) ?? false;
+      bucket.mesh.visible = visible;
+      const asset = assetsMap.get(bucket.assetId);
+      if (asset) {
+        const isDimmed = this.isLayerDimmed(bucket.layerId);
+        bucket.mesh.material = this.materialRegistry.getOrCreateMaterial(asset, isDimmed);
+        bucket.mesh.renderOrder = computeRenderOrder(isDimmed, asset.opacity);
+      }
+    }
   }
 
   syncAssetMaterial(asset: CubeAsset): void {
-    const material = this.materialRegistry.syncAsset(asset);
-    const bucket = this.buckets.get(asset.id);
-    if (bucket) {
-      bucket.mesh.material = material;
-      bucket.mesh.renderOrder = asset.opacity < 100 ? 1 : 0;
+    const entry = this.materialRegistry.syncAsset(asset);
+    for (const bucket of this.buckets.values()) {
+      if (bucket.assetId !== asset.id) {
+        continue;
+      }
+      const isDimmed = this.isLayerDimmed(bucket.layerId);
+      bucket.mesh.material = isDimmed ? entry.dimmed : entry.normal;
+      bucket.mesh.renderOrder = computeRenderOrder(isDimmed, asset.opacity);
     }
   }
 
-  removeAssetBucket(assetId: AssetId): void {
-    const bucket = this.buckets.get(assetId);
-    if (bucket) {
-      for (const key of bucket.coords) {
-        this.coordToLocation.delete(key);
+  removeAssetBuckets(assetId: AssetId): void {
+    const toRemove: string[] = [];
+    for (const bucket of this.buckets.values()) {
+      if (bucket.assetId === assetId) {
+        toRemove.push(bucket.key);
       }
-      this.meshToAssetId.delete(bucket.mesh);
-      this.rootGroup.remove(bucket.mesh);
-      bucket.mesh.dispose();
-      this.buckets.delete(assetId);
+    }
+    for (const key of toRemove) {
+      this.destroyBucket(key);
     }
     this.materialRegistry.removeAsset(assetId);
+  }
+
+  removeLayerBuckets(layerId: LayerId): void {
+    const toRemove: string[] = [];
+    for (const bucket of this.buckets.values()) {
+      if (bucket.layerId === layerId) {
+        toRemove.push(bucket.key);
+      }
+    }
+    for (const key of toRemove) {
+      this.destroyBucket(key);
+    }
   }
 
   applyDiffs(
     diffs: readonly CubeDiff[],
     assetsMap: ReadonlyMap<AssetId, CubeAsset>
   ): void {
-    const touchedBuckets = new Set<AssetMeshBucket>();
+    const touchedBuckets = new Set<LayerAssetBucket>();
 
     for (const diff of diffs) {
       if (diff.prevAssetId !== null) {
-        this.removeCube(diff.key, touchedBuckets);
+        this.removeCube(diff.layerId, diff.key, touchedBuckets);
       }
       if (diff.nextAssetId !== null) {
         const asset = assetsMap.get(diff.nextAssetId);
         if (asset) {
-          this.addCube(diff.key, diff.coord, asset, touchedBuckets);
+          this.addCube(diff.layerId, diff.key, diff.coord, asset, touchedBuckets);
         }
       }
     }
@@ -117,19 +193,33 @@ export class CubeMeshManager {
   }
 
   rebuildAll(
-    cubes: ReadonlyMap<CoordKey, AssetId>,
+    layers: readonly CubeLayer[],
+    activeLayerId: LayerId,
+    dimInactiveLayers: boolean,
+    layerCubes: ReadonlyMap<LayerId, ReadonlyMap<CoordKey, AssetId>>,
     assetsMap: ReadonlyMap<AssetId, CubeAsset>
   ): void {
     this.clearAllCubes();
-    const touchedBuckets = new Set<AssetMeshBucket>();
+    this.activeLayerId = activeLayerId;
+    this.dimInactiveLayers = dimInactiveLayers;
+    this.layerVisibility.clear();
+    for (const layer of layers) {
+      this.layerVisibility.set(layer.id, layer.visible);
+    }
 
-    for (const [key, assetId] of cubes.entries()) {
-      const asset = assetsMap.get(assetId);
-      if (!asset) {
+    const touchedBuckets = new Set<LayerAssetBucket>();
+    for (const layer of layers) {
+      const cubes = layerCubes.get(layer.id);
+      if (!cubes) {
         continue;
       }
-      const coord = parseCoordKey(key);
-      this.addCube(key, coord, asset, touchedBuckets);
+      for (const [key, assetId] of cubes.entries()) {
+        const asset = assetsMap.get(assetId);
+        if (!asset) {
+          continue;
+        }
+        this.addCube(layer.id, key, parseCoordKey(key), asset, touchedBuckets);
+      }
     }
 
     for (const bucket of touchedBuckets) {
@@ -140,7 +230,7 @@ export class CubeMeshManager {
 
   clearAllCubes(): void {
     for (const bucket of this.buckets.values()) {
-      this.meshToAssetId.delete(bucket.mesh);
+      this.meshToBucketKey.delete(bucket.mesh);
       this.rootGroup.remove(bucket.mesh);
       bucket.mesh.dispose();
     }
@@ -148,18 +238,39 @@ export class CubeMeshManager {
     this.coordToLocation.clear();
   }
 
+  private isLayerDimmed(layerId: LayerId): boolean {
+    return this.dimInactiveLayers && layerId !== this.activeLayerId;
+  }
+
+  private destroyBucket(key: string): void {
+    const bucket = this.buckets.get(key);
+    if (!bucket) {
+      return;
+    }
+    for (const coordKey of bucket.coords) {
+      this.coordToLocation.delete(makeLocationKey(bucket.layerId, coordKey));
+    }
+    this.meshToBucketKey.delete(bucket.mesh);
+    this.rootGroup.remove(bucket.mesh);
+    bucket.mesh.dispose();
+    this.buckets.delete(key);
+  }
+
   private addCube(
-    key: CoordKey,
+    layerId: LayerId,
+    coordKey: CoordKey,
     coord: GridCoord,
     asset: CubeAsset,
-    touchedBuckets: Set<AssetMeshBucket>
+    touchedBuckets: Set<LayerAssetBucket>
   ): void {
-    if (this.coordToLocation.has(key)) {
-      this.removeCube(key, touchedBuckets);
+    const locKey = makeLocationKey(layerId, coordKey);
+    if (this.coordToLocation.has(locKey)) {
+      this.removeCube(layerId, coordKey, touchedBuckets);
     }
-    let bucket = this.buckets.get(asset.id);
+    const bKey = makeBucketKey(layerId, asset.id);
+    let bucket = this.buckets.get(bKey);
     if (!bucket) {
-      bucket = this.createBucket(asset, INITIAL_CAPACITY);
+      bucket = this.createBucket(layerId, asset, INITIAL_CAPACITY);
     }
     if (bucket.coords.length >= bucket.capacity) {
       bucket = this.growBucket(asset, bucket);
@@ -168,58 +279,72 @@ export class CubeMeshManager {
     const instanceId = bucket.coords.length;
     this.tempMatrix.makeTranslation(coord.x + 0.5, coord.y + 0.5, coord.z + 0.5);
     bucket.mesh.setMatrixAt(instanceId, this.tempMatrix);
-    bucket.coords.push(key);
+    bucket.coords.push(coordKey);
     bucket.mesh.count = bucket.coords.length;
-    this.coordToLocation.set(key, { assetId: asset.id, instanceId });
+    this.coordToLocation.set(locKey, { bucketKey: bKey, instanceId });
     touchedBuckets.add(bucket);
   }
 
-  private removeCube(key: CoordKey, touchedBuckets: Set<AssetMeshBucket>): void {
-    const loc = this.coordToLocation.get(key);
+  private removeCube(
+    layerId: LayerId,
+    coordKey: CoordKey,
+    touchedBuckets: Set<LayerAssetBucket>
+  ): void {
+    const locKey = makeLocationKey(layerId, coordKey);
+    const loc = this.coordToLocation.get(locKey);
     if (!loc) {
       return;
     }
-    const bucket = this.buckets.get(loc.assetId);
+    const bucket = this.buckets.get(loc.bucketKey);
     if (!bucket) {
-      this.coordToLocation.delete(key);
+      this.coordToLocation.delete(locKey);
       return;
     }
 
     const lastIdx = bucket.coords.length - 1;
     if (loc.instanceId !== lastIdx) {
-      const lastKey = bucket.coords[lastIdx]!;
+      const lastCoordKey = bucket.coords[lastIdx]!;
       bucket.mesh.getMatrixAt(lastIdx, this.tempMatrix);
       bucket.mesh.setMatrixAt(loc.instanceId, this.tempMatrix);
-      bucket.coords[loc.instanceId] = lastKey;
-      this.coordToLocation.set(lastKey, { assetId: loc.assetId, instanceId: loc.instanceId });
+      bucket.coords[loc.instanceId] = lastCoordKey;
+      this.coordToLocation.set(makeLocationKey(layerId, lastCoordKey), {
+        bucketKey: loc.bucketKey,
+        instanceId: loc.instanceId
+      });
     }
     bucket.coords.pop();
     bucket.mesh.count = bucket.coords.length;
-    this.coordToLocation.delete(key);
+    this.coordToLocation.delete(locKey);
     touchedBuckets.add(bucket);
   }
 
-  private createBucket(asset: CubeAsset, capacity: number): AssetMeshBucket {
-    const material = this.materialRegistry.getOrCreateMaterial(asset);
+  private createBucket(layerId: LayerId, asset: CubeAsset, capacity: number): LayerAssetBucket {
+    const isDimmed = this.isLayerDimmed(layerId);
+    const material = this.materialRegistry.getOrCreateMaterial(asset, isDimmed);
     const mesh = new THREE.InstancedMesh(this.geometry, material, capacity);
     mesh.count = 0;
     mesh.frustumCulled = false;
-    mesh.renderOrder = asset.opacity < 100 ? 1 : 0;
+    mesh.visible = this.layerVisibility.get(layerId) ?? true;
+    mesh.renderOrder = computeRenderOrder(isDimmed, asset.opacity);
     this.rootGroup.add(mesh);
-    this.meshToAssetId.set(mesh, asset.id);
 
-    const bucket: AssetMeshBucket = { mesh, capacity, coords: [] };
-    this.buckets.set(asset.id, bucket);
+    const key = makeBucketKey(layerId, asset.id);
+    this.meshToBucketKey.set(mesh, key);
+
+    const bucket: LayerAssetBucket = { key, layerId, assetId: asset.id, mesh, capacity, coords: [] };
+    this.buckets.set(key, bucket);
     return bucket;
   }
 
-  private growBucket(asset: CubeAsset, oldBucket: AssetMeshBucket): AssetMeshBucket {
+  private growBucket(asset: CubeAsset, oldBucket: LayerAssetBucket): LayerAssetBucket {
     const newCapacity = oldBucket.capacity * 2;
-    const material = this.materialRegistry.getOrCreateMaterial(asset);
+    const isDimmed = this.isLayerDimmed(oldBucket.layerId);
+    const material = this.materialRegistry.getOrCreateMaterial(asset, isDimmed);
     const newMesh = new THREE.InstancedMesh(this.geometry, material, newCapacity);
     newMesh.count = oldBucket.coords.length;
     newMesh.frustumCulled = false;
-    newMesh.renderOrder = asset.opacity < 100 ? 1 : 0;
+    newMesh.visible = this.layerVisibility.get(oldBucket.layerId) ?? true;
+    newMesh.renderOrder = computeRenderOrder(isDimmed, asset.opacity);
 
     for (let i = 0; i < oldBucket.coords.length; i += 1) {
       oldBucket.mesh.getMatrixAt(i, this.tempMatrix);
@@ -228,12 +353,12 @@ export class CubeMeshManager {
     newMesh.instanceMatrix.needsUpdate = true;
     newMesh.computeBoundingSphere();
 
-    this.meshToAssetId.delete(oldBucket.mesh);
+    this.meshToBucketKey.delete(oldBucket.mesh);
     this.rootGroup.remove(oldBucket.mesh);
     oldBucket.mesh.dispose();
 
     this.rootGroup.add(newMesh);
-    this.meshToAssetId.set(newMesh, asset.id);
+    this.meshToBucketKey.set(newMesh, oldBucket.key);
     oldBucket.mesh = newMesh;
     oldBucket.capacity = newCapacity;
     return oldBucket;

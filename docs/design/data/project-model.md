@@ -1,7 +1,7 @@
 # データモデル設計 (Data Model Design)
 
 ## DES-DATA-001 プロジェクト・空間・座標系モデル
-Requirement IDs or labels: `FR-001`, `FR-004`, `FR-011`, `NFR-001`, `NFR-004`, `R002:FR-001`, `R002:FR-002`, `R002:FR-010`
+Requirement IDs or labels: `FR-001`, `FR-004`, `FR-011`, `NFR-001`, `NFR-004`, `R002:FR-001`, `R002:FR-002`, `R002:FR-010`, `R003:FR-001`, `R003:FR-003`
 
 ### Attributes/types/constraints
 ```ts
@@ -21,6 +21,13 @@ export interface GridCoord {
 export type CoordKey = string;
 
 export type AssetId = string;
+export type LayerId = string;
+
+export interface CubeLayer {
+  readonly id: LayerId;
+  name: string;         // e.g. "Layer 1"
+  visible: boolean;     // true by default
+}
 
 export interface ProjectMetadata {
   readonly id: string | null;       // UUID when saved in OPFS; null for unsaved project
@@ -33,7 +40,9 @@ export interface ProjectData {
   readonly maxSize: GridSize;
   readonly assets: Map<AssetId, CubeAsset>;
   readonly assetOrder: AssetId[]; // preserves Left Asset Area display order
-  readonly cubes: Map<CoordKey, AssetId>; // 1 cell = at most 1 cube (FR-011)
+  readonly layers: Map<LayerId, CubeLayer>;
+  readonly layerOrder: LayerId[]; // preserves layer stacking / display order (minimum 1)
+  readonly layerCubes: Map<LayerId, Map<CoordKey, AssetId>>; // per-layer map: same (x,y,z) allowed across layers (R003:FR-001)
 }
 ```
 
@@ -46,11 +55,13 @@ export interface ProjectData {
   - アプリ起動時のデフォルトプロジェクトは `maxSize = { x: 16, y: 16, z: 16 }` とする。
 
 ### Relationships
-- `ProjectData.cubes` は `CoordKey` を一意キーとし、`AssetId` を値として保持する。同じ `CoordKey` への新規配置は自動的に既存エントリを上書きし、前のキューブを削除する（`FR-011`）。
+- `ProjectData.layerCubes` は `LayerId` ごとに独立した `Map<CoordKey, AssetId>` を保持する。同一レイヤー内では1座標1キューブ制約（`FR-011`）を維持しつつ、異なるレイヤー間では同一座標 `(x, y, z)` への重ね描きが可能である（`R003:FR-001`）。
 
 ### Integrity/migration
-- すべての配置済み `cubes` の値 `AssetId` は `ProjectData.assets` に必ず存在しなければならない（参照整合性不変条件）。
-- アセット削除時は、この不変条件を守るため同一トランザクション（Undo可能コマンド）内で該当 `AssetId` を持つ `cubes` エントリをすべて削除する。
+- プロジェクトには常に **1件以上** のレイヤーが存在し、`layerOrder.length >= 1` かつ `activeLayerId` は必ず `layers` 内に存在する（`R003:FR-001`, `R003:FR-003`）。
+- すべての配置済み `layerCubes` の値 `AssetId` は `ProjectData.assets` に、キー `LayerId` は `ProjectData.layers` に必ず存在しなければならない（参照整合性不変条件）。
+- アセット削除時は、同一トランザクション（Undo可能コマンド）内で全レイヤーから該当 `AssetId` を持つエントリを削除する。
+- レイヤー削除時は、同一トランザクション（Undo可能コマンド）内で該当レイヤー定義と所属キューブを削除する。
 
 ---
 
@@ -123,6 +134,8 @@ export interface EditorUIState {
   isDirty: boolean;
   activeTool: ToolType;
   selectedAssetId: AssetId | null;
+  activeLayerId: LayerId;
+  dimInactiveLayers: boolean; // true by default; toggled off to preview all layers at 100% asset opacity (R003:FR-006)
   grid: ActiveGridState;
   hoverCoord: GridCoord | null;
   canUndo: boolean;
@@ -162,21 +175,37 @@ stateDiagram-v2
 ---
 
 ## DES-DATA-004 永続化・JSON/glb シリアライズスキーマ
-Requirement IDs or labels: `R002:FR-001`, `R002:FR-002`, `R002:FR-003`, `R002:FR-004`, `R002:FR-005`, `R002:FR-006`, `R002:FR-007`, `R002:FR-008`, `R002:NFR-002`, `R002:NFR-003`
+Requirement IDs or labels: `R002:FR-001`〜`FR-008`, `R002:NFR-002`, `R002:NFR-003`, `R003:FR-005`, `R003:NFR-002`
 
-### 1. OPFS ディレクトリ・ファイル構造 (`ADR-0004`)
+### 1. OPFS ディレクトリ・ファイル構造 (`ADR-0004`, `ADR-0005`)
 ```text
 <OPFS root>/
 └── projects/
     └── <projectId>/              # UUID v4 (内部識別子、同名プロジェクト許容)
-        ├── project.json          # OpfsProjectDocument (schemaVersion: 1)
+        ├── project.json          # OpfsProjectDocument (schemaVersion: 2; 読込時は v1 も自動変換)
         ├── thumbnail.png         # 64x64 PNG プレビュー（未生成時は省略可）
         └── textures/
             └── <textureFileKey>  # テクスチャ画像の元バイナリ (PNG/JPEG/WebP)
 ```
 
 ```ts
-export const PROJECT_SCHEMA_VERSION = 1 as const;
+export const PROJECT_SCHEMA_VERSION = 2 as const;
+export const DEFAULT_LAYER_ID = 'layer-1' as const;
+export const DEFAULT_LAYER_NAME = 'Layer 1' as const;
+
+export interface SerializedLayer {
+  readonly id: LayerId;
+  readonly name: string;
+  readonly visible: boolean;
+}
+
+export interface SerializedCubeV2 {
+  readonly layerId: LayerId;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly assetId: AssetId;
+}
 
 export interface ProjectSummary {
   readonly id: string;            // UUID
@@ -193,11 +222,12 @@ export interface OpfsTextureEntry {
 }
 
 export interface OpfsProjectDocument {
-  readonly schemaVersion: 1;
+  readonly schemaVersion: 2;
   readonly id: string;
   readonly name: string;
   readonly updatedAt: string;
   readonly maxSize: GridSize;
+  readonly layers: ReadonlyArray<SerializedLayer>; // order = stacking order, length >= 1
   readonly assets: ReadonlyArray<{
     readonly id: AssetId;
     readonly name: string;
@@ -206,16 +236,11 @@ export interface OpfsProjectDocument {
     readonly keys: CubeAssetKeys;
     readonly texture: OpfsTextureEntry | null;
   }>;
-  readonly cubes: ReadonlyArray<{
-    readonly x: number;
-    readonly y: number;
-    readonly z: number;
-    readonly assetId: AssetId;
-  }>;
+  readonly cubes: ReadonlyArray<SerializedCubeV2>;
 }
 ```
 
-### 2. JSON Export / Import スキーマ v1 (`R002:FR-005`, `R002:FR-006`, `R002:FR-007`)
+### 2. JSON Export / Import スキーマ v2（v1 後方互換） (`R002:FR-005`〜`FR-007`, `R003:FR-005`, `R003:NFR-002`)
 ```ts
 export type ExportedTexture =
   | {
@@ -227,10 +252,11 @@ export type ExportedTexture =
       readonly fileName: string;   // embedTextures === false 時
     };
 
-export interface ProjectExportJsonV1 {
-  readonly schemaVersion: 1;
+export interface ProjectExportJsonV2 {
+  readonly schemaVersion: 2;
   readonly projectName: string;
   readonly maxSize: GridSize;
+  readonly layers: ReadonlyArray<SerializedLayer>; // array order = layer stacking order
   readonly assets: ReadonlyArray<{
     readonly id: AssetId;
     readonly name: string;
@@ -239,24 +265,16 @@ export interface ProjectExportJsonV1 {
     readonly keys: CubeAssetKeys;
     readonly texture: ExportedTexture | null;
   }>;
-  readonly cubes: ReadonlyArray<{
-    readonly x: number;
-    readonly y: number;
-    readonly z: number;
-    readonly assetId: AssetId;
-  }>;
+  readonly cubes: ReadonlyArray<SerializedCubeV2>;
 }
 ```
-- **検証・サニタイズ不変条件 (`R002:NFR-003`)**:
-  - `schemaVersion === 1` を必須とする。
-  - `maxSize` は各軸 `1..64` の整数、`cubes` の各座標は `0..maxSize[axis]-1` の整数かつ `assetId` が `assets` 内に存在することを検証する。重複座標は拒否またはエラーとする。
-  - `assets` の各 `id` は非空・一意、`color` は `#rrggbb`、`opacity` は `0..100` 数値、`keys` は `key0`〜`key5` 各最大 `128` 文字（改行除去）。
-  - `dataBase64` がある場合は Base64 デコード・MIME/マジックバイト・`5MB` 上限・画像デコード検証を通過しなければならない。
-  - `dataBase64` がなく `fileName` のみの場合はテクスチャなし（単色）として復元し、`fileName` を警告リストへ記録する。
-  - 危険キー（`__proto__`, `constructor`, `prototype`）を含むオブジェクトや構文違反・スキーマ違反は全面中止（ロールバック）とする。
+- **検証・マイグレーション不変条件 (`R002:NFR-003`, `R003:NFR-002`)**:
+  - `schemaVersion === 2` および旧 `schemaVersion === 1` を受け入れる（それ以外は `UNSUPPORTED_SCHEMA_VERSION`）。
+  - `schemaVersion === 1` 読込時は自動的に `layers: [{ id: 'layer-1', name: 'Layer 1', visible: true }]` を生成し、全キューブへ `layerId: 'layer-1'` を付与して変換する。
+  - `schemaVersion === 2` では `layers` が1件以上・`id` 非空一意・`name` 非空・`visible` boolean であることを検証し、`cubes` の各 `layerId` が `layers` 内に存在し、かつ `(layerId, x, y, z)` が重複しないことを検証する（異なる `layerId` 間での同座標重複は許可）。
+  - `maxSize`（各軸 `1..64` 整数）、`assets`（`id` 非空一意、`color` `#rrggbb`、`opacity` `0..100`、`keys` 各128文字）、埋め込み Base64 画像（5MB上限・デコード検証）、危険キー（`__proto__`, `constructor`, `prototype`）検査は維持する。
 
-### 3. glb Export データマッピング (`R002:FR-008`)
-- **座標系・スケール**: glTF 2.0 標準の右手系 Y-up、1 キューブ = `1.0 unit`、セル `(x, y, z)` の中心は `(x + 0.5, y + 0.5, z + 0.5)`。
-- **メッシュ構成**: 同一 `AssetId` を参照する全配置キューブを 1 つの結合 `BufferGeometry` / `Mesh` へ統合する（ノード名: `asset.name` または `asset.id`）。
-- **マテリアル**: `MeshStandardMaterial`（`color`、`opacity / 100`、`opacity < 100` のとき `transparent: true` で glTF `alphaMode: "BLEND"`、`map` テクスチャ）。
-- **メタデータ (`extras`)**: 各結合メッシュ（および対応マテリアル）の `userData` 経由で glTF `extras` に `{ assetId, assetName, keys: { key0, key1, key2, key3, key4, key5 } }` を出力する。
+### 3. glb Export データマッピング (`R002:FR-008`, `R003:FR-005`)
+- **対象レイヤー**: `visible === true` のレイヤーのみを出力対象とし、非表示レイヤーは除外する。
+- **不透明度**: 非アクティブレイヤーの編集用透過（`0.4`）は適用せず、各アセット本来の `opacity / 100` で出力する。
+- **座標系・スケール・メッシュ構成**: glTF 2.0 標準の右手系 Y-up、1 キューブ = `1.0 unit`、セル `(x, y, z)` の中心は `(x + 0.5, y + 0.5, z + 0.5)`。同一 `AssetId` を参照する表示中レイヤーの全配置キューブを 1 つの結合 `BufferGeometry` / `Mesh` へ統合し、`extras` に `{ assetId, assetName, keys }` を出力する。

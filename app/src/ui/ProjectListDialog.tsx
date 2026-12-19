@@ -172,8 +172,9 @@ export function ProjectListDialog({
             updatedAt: null
           },
           maxSize: parsed.maxSize,
+          layers: parsed.layers,
           assets: parsed.assets,
-          cubes: parsed.cubes
+          layerCubes: parsed.layerCubes
         },
         { markDirty: !canPersistOpfs }
       );
@@ -189,8 +190,9 @@ export function ProjectListDialog({
             id: newId,
             name: parsed.projectName,
             maxSize: parsed.maxSize,
+            layers: store.getSnapshot().layers,
             assets: store.getSnapshot().assets,
-            cubes: store.getSnapshot().cubes,
+            layerCubes: store.getSnapshot().layerCubes,
             thumbnailBlob
           },
           textureManager

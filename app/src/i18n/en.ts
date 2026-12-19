@@ -47,6 +47,25 @@ export interface UIDictionary {
     readonly customKeysLabel: string;
     readonly keyLabels: Record<CubeAssetKeyName, string>;
   };
+  readonly layersPanel: {
+    readonly tabLabel: string;
+    readonly propertiesTabLabel: string;
+    readonly addLayer: string;
+    readonly dimInactiveLabel: string;
+    readonly showLayer: string;
+    readonly hideLayer: string;
+    readonly moveUp: string;
+    readonly moveDown: string;
+    readonly deleteLayer: string;
+    readonly defaultLayerName: (index: number) => string;
+    readonly confirmDeleteTitle: string;
+    readonly confirmDeleteUsed: (name: string, count: number) => string;
+    readonly confirmDeleteAction: string;
+    readonly cancelAction: string;
+    readonly cannotDeleteLast: string;
+    readonly cannotEditHiddenLayer: string;
+    readonly hiddenBadge: string;
+  };
   readonly projectListDialog: {
     readonly title: string;
     readonly newProject: string;
@@ -150,9 +169,9 @@ export const EN_DICTIONARY: UIDictionary = {
     redo: 'Redo',
     toolGroupLabel: 'Tool',
     gridPlaneLabel: 'Grid Plane',
-    offsetLabel: 'Layer',
-    decreaseLayerLabel: 'Decrease Layer',
-    increaseLayerLabel: 'Increase Layer',
+    offsetLabel: 'Slice',
+    decreaseLayerLabel: 'Decrease Slice',
+    increaseLayerLabel: 'Increase Slice',
     tools: {
       brush: 'Brush',
       bucket: 'Bucket',
@@ -200,6 +219,26 @@ export const EN_DICTIONARY: UIDictionary = {
       key4: 'key4',
       key5: 'key5'
     }
+  },
+  layersPanel: {
+    tabLabel: 'Layers',
+    propertiesTabLabel: 'Properties',
+    addLayer: '+ Add Layer',
+    dimInactiveLabel: 'Dim inactive layers (60% transparent)',
+    showLayer: 'Show layer',
+    hideLayer: 'Hide layer',
+    moveUp: 'Move layer up',
+    moveDown: 'Move layer down',
+    deleteLayer: 'Delete',
+    defaultLayerName: (index: number) => `Layer ${index}`,
+    confirmDeleteTitle: 'Delete Layer?',
+    confirmDeleteUsed: (name: string, count: number) =>
+      `"${name}" contains ${count} placed cube${count === 1 ? '' : 's'}. Deleting this layer will also remove those cubes.`,
+    confirmDeleteAction: 'Delete Layer',
+    cancelAction: 'Cancel',
+    cannotDeleteLast: 'At least one layer is required.',
+    cannotEditHiddenLayer: 'The active layer is hidden. Show it before editing.',
+    hiddenBadge: 'Hidden'
   },
   projectListDialog: {
     title: 'Projects',
@@ -257,7 +296,7 @@ export const EN_DICTIONARY: UIDictionary = {
   },
   viewport: {
     controlsHint:
-      'Left: Use Tool | Middle or Alt+Left: Rotate | Right or Shift+Middle: Pan | Wheel: Zoom | J/K: Move Layer',
+      'Left: Use Tool | Middle or Alt+Left: Rotate | Right or Shift+Middle: Pan | Wheel: Zoom | J/K: Move Slice',
     webglUnavailable: 'WebGPU / WebGL is not supported or is disabled in your browser.',
     projectSizeLabel: (x: number, y: number, z: number) => `Size: ${x} × ${y} × ${z}`
   },

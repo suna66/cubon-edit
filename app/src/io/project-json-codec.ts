@@ -7,15 +7,18 @@ import {
   type AssetId,
   type CoordKey,
   type CubeAsset,
+  type CubeLayer,
   type ExportedTexture,
   type GridSize,
-  type ProjectExportJsonV1,
+  type LayerId,
+  type ProjectExportJsonV2,
   type TextureRef
 } from '../model/types.ts';
 import {
   buildCubeAssetListForSerialization,
   isPlainRecord,
-  serializeCubesArray,
+  serializeLayerCubesArray,
+  serializeLayersArray,
   validateCommonProjectPayload
 } from './project-schema.ts';
 
@@ -37,8 +40,9 @@ export type JsonImportResult =
       readonly ok: true;
       readonly projectName: string;
       readonly maxSize: GridSize;
+      readonly layers: readonly CubeLayer[];
       readonly assets: readonly CubeAsset[];
-      readonly cubes: ReadonlyMap<CoordKey, AssetId>;
+      readonly layerCubes: ReadonlyMap<LayerId, ReadonlyMap<CoordKey, AssetId>>;
       readonly missingTextureFileNames: readonly string[];
     }
   | {
@@ -88,8 +92,9 @@ export class ProjectJsonCodec {
     project: Readonly<{
       projectName: string;
       maxSize: GridSize;
+      layers: readonly CubeLayer[];
       assets: readonly CubeAsset[];
-      cubes: ReadonlyMap<CoordKey, AssetId>;
+      layerCubes: ReadonlyMap<LayerId, ReadonlyMap<CoordKey, AssetId>>;
     }>,
     textureManager: TextureAssetManager,
     options: JsonExportOptions
@@ -116,12 +121,13 @@ export class ProjectJsonCodec {
       }
     );
 
-    const payload: ProjectExportJsonV1 = {
+    const payload: ProjectExportJsonV2 = {
       schemaVersion: PROJECT_SCHEMA_VERSION,
       projectName: project.projectName.trim() || DEFAULT_PROJECT_NAME,
       maxSize: { ...project.maxSize },
+      layers: serializeLayersArray(project.layers),
       assets: serializedAssets,
-      cubes: serializeCubesArray(project.cubes)
+      cubes: serializeLayerCubesArray(project.layers, project.layerCubes)
     };
 
     return JSON.stringify(payload, null, 2);
@@ -234,8 +240,9 @@ export class ProjectJsonCodec {
       ok: true,
       projectName: rawProjectName,
       maxSize: baseResult.maxSize,
+      layers: baseResult.layers,
       assets,
-      cubes: baseResult.cubes,
+      layerCubes: baseResult.layerCubes,
       missingTextureFileNames
     };
   }

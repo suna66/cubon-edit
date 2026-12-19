@@ -11,6 +11,7 @@ import {
   type CubeAssetKeys
 } from '../model/types.ts';
 import { useEditorServices, useEditorSnapshot } from './editor-context.tsx';
+import { LayersPanel } from './LayersPanel.tsx';
 import { useShowErrorToast } from './ToastRegion.tsx';
 
 interface PendingAssetEdit {
@@ -413,6 +414,7 @@ export function PropertyPanel({
 } = {}) {
   const { dict } = useEditorServices();
   const snapshot = useEditorSnapshot();
+  const [activeTab, setActiveTab] = useState<'properties' | 'layers'>('properties');
 
   const selectedAsset =
     snapshot.assets.find((a) => a.id === snapshot.selectedAssetId) ?? null;
@@ -445,7 +447,7 @@ export function PropertyPanel({
           aria-hidden="true"
           className="text-[11px] font-semibold uppercase tracking-widest text-base-content/65 select-none [writing-mode:vertical-rl]"
         >
-          {dict.propertyPanel.title}
+          {activeTab === 'layers' ? dict.layersPanel.tabLabel : dict.propertyPanel.title}
         </span>
       </aside>
     );
@@ -456,14 +458,34 @@ export function PropertyPanel({
       aria-label={dict.propertyPanel.title}
       className="flex flex-col min-h-0 bg-base-200 border-s border-base-300 overflow-hidden"
     >
-      <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-base-300 shrink-0">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-base-content/75">
-          {dict.propertyPanel.title}
-        </h2>
+      <div className="flex items-center justify-between gap-2 px-2.5 py-2 border-b border-base-300 shrink-0">
+        <div role="tablist" aria-label={dict.propertyPanel.title} className="tabs tabs-box tabs-xs bg-base-300/60 p-0.5">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'properties'}
+            aria-controls="property-panel-body"
+            className={`tab font-semibold ${activeTab === 'properties' ? 'tab-active' : ''}`}
+            onClick={() => setActiveTab('properties')}
+          >
+            {dict.layersPanel.propertiesTabLabel}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'layers'}
+            aria-controls="property-panel-body"
+            className={`tab font-semibold ${activeTab === 'layers' ? 'tab-active' : ''}`}
+            onClick={() => setActiveTab('layers')}
+          >
+            {dict.layersPanel.tabLabel}
+          </button>
+        </div>
+
         {onToggleCollapse ? (
           <button
             type="button"
-            className="btn btn-ghost btn-xs btn-square"
+            className="btn btn-ghost btn-xs btn-square shrink-0"
             aria-expanded={true}
             aria-controls="property-panel-body"
             aria-label={dict.propertyPanel.collapsePanel}
@@ -482,8 +504,10 @@ export function PropertyPanel({
         ) : null}
       </div>
 
-      <div id="property-panel-body" className="flex-1 overflow-y-auto p-3.5">
-        {!selectedAsset ? (
+      <div id="property-panel-body" role="tabpanel" className="flex-1 overflow-y-auto p-3.5">
+        {activeTab === 'layers' ? (
+          <LayersPanel />
+        ) : !selectedAsset ? (
           <p className="text-sm text-base-content/55 my-3">{dict.propertyPanel.noSelection}</p>
         ) : (
           <PropertyForm key={selectedAsset.id} asset={selectedAsset} />

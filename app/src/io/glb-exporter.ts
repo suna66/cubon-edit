@@ -8,8 +8,10 @@ import {
   type AssetId,
   type CoordKey,
   type CubeAsset,
+  type CubeLayer,
   type GridCoord,
   type GridSize,
+  type LayerId,
   type TextureRef
 } from '../model/types.ts';
 
@@ -134,27 +136,41 @@ export class GlbExporter {
   async exportToGlb(
     project: Readonly<{
       maxSize: GridSize;
+      layers: readonly CubeLayer[];
       assets: readonly CubeAsset[];
-      cubes: ReadonlyMap<CoordKey, AssetId>;
+      layerCubes: ReadonlyMap<LayerId, ReadonlyMap<CoordKey, AssetId>>;
     }>,
     textureManager: TextureAssetManager
   ): Promise<GlbExportResult> {
-    if (project.cubes.size === 0) {
+    // Export only visible layers at full asset opacity (no inactive-layer dimming) (R003:FR-005)
+    const groupedCoords = new Map<AssetId, GridCoord[]>();
+    let totalCubeCount = 0;
+
+    for (const layer of project.layers) {
+      if (!layer.visible) {
+        continue;
+      }
+      const cubes = project.layerCubes.get(layer.id);
+      if (!cubes) {
+        continue;
+      }
+      for (const [key, assetId] of cubes.entries()) {
+        let list = groupedCoords.get(assetId);
+        if (!list) {
+          list = [];
+          groupedCoords.set(assetId, list);
+        }
+        list.push(parseCoordKey(key));
+        totalCubeCount += 1;
+      }
+    }
+
+    if (totalCubeCount === 0) {
       return {
         ok: false,
         errorCode: 'EMPTY_MAP',
         message: this.dict.errors.glbEmptyMap
       };
-    }
-
-    const groupedCoords = new Map<AssetId, GridCoord[]>();
-    for (const [key, assetId] of project.cubes.entries()) {
-      let list = groupedCoords.get(assetId);
-      if (!list) {
-        list = [];
-        groupedCoords.set(assetId, list);
-      }
-      list.push(parseCoordKey(key));
     }
 
     const scene = new THREE.Scene();

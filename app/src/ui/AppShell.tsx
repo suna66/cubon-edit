@@ -71,8 +71,9 @@ function EditorWorkspace() {
           id: targetId,
           name: targetName,
           maxSize: current.maxSize,
+          layers: current.layers,
           assets: current.assets,
-          cubes: current.cubes,
+          layerCubes: current.layerCubes,
           thumbnailBlob
         },
         textureManager
@@ -98,8 +99,9 @@ function EditorWorkspace() {
         {
           projectName: current.projectName,
           maxSize: current.maxSize,
+          layers: current.layers,
           assets: current.assets,
-          cubes: current.cubes
+          layerCubes: current.layerCubes
         },
         textureManager,
         options
@@ -117,8 +119,9 @@ function EditorWorkspace() {
     const result = await glbExporter.exportToGlb(
       {
         maxSize: current.maxSize,
+        layers: current.layers,
         assets: current.assets,
-        cubes: current.cubes
+        layerCubes: current.layerCubes
       },
       textureManager
     );

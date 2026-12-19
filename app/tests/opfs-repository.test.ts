@@ -5,7 +5,7 @@ import {
   type OpfsFileHandleLike
 } from '../src/io/opfs-repository.ts';
 import { TextureAssetManager, type TextureUrlAdapter } from '../src/model/texture-manager.ts';
-import { toCoordKey } from '../src/model/types.ts';
+import { DEFAULT_LAYER_ID, DEFAULT_LAYER_NAME, toCoordKey } from '../src/model/types.ts';
 
 class MemoryFileHandle implements OpfsFileHandleLike {
   readonly kind = 'file' as const;
@@ -143,6 +143,10 @@ describe('OpfsProjectRepository (R002:FR-001..FR-004, NFR-002)', () => {
         id: 'uuid-1',
         name: 'Meadow',
         maxSize: { x: 16, y: 12, z: 16 },
+        layers: [
+          { id: DEFAULT_LAYER_ID, name: DEFAULT_LAYER_NAME, visible: true },
+          { id: 'layer-2', name: 'Props', visible: false }
+        ],
         assets: [
           {
             id: 'asset-1',
@@ -153,7 +157,10 @@ describe('OpfsProjectRepository (R002:FR-001..FR-004, NFR-002)', () => {
             keys: { key0: 'spawn', key1: '', key2: '', key3: '', key4: '', key5: 'safe' }
           }
         ],
-        cubes: new Map([[cubeCoord, 'asset-1']]),
+        layerCubes: new Map([
+          [DEFAULT_LAYER_ID, new Map([[cubeCoord, 'asset-1']])],
+          ['layer-2', new Map([[cubeCoord, 'asset-1']])]
+        ]),
         thumbnailBlob: thumbBlob
       },
       manager
@@ -166,15 +173,20 @@ describe('OpfsProjectRepository (R002:FR-001..FR-004, NFR-002)', () => {
     expect(list[0]!.maxSize).toEqual({ x: 16, y: 12, z: 16 });
     expect(list[0]!.thumbnailUrl).toMatch(/^blob:thumb-/);
 
-    // Load into a fresh TextureAssetManager and verify full round-trip
+    // Load into a fresh TextureAssetManager and verify full v2 round-trip (layers + overlap)
     const { manager: loadMgr } = createMockTextureManager();
     const loaded = await repo.loadProject('uuid-1', loadMgr);
     expect(loaded.meta.name).toBe('Meadow');
     expect(loaded.maxSize).toEqual({ x: 16, y: 12, z: 16 });
+    expect(loaded.layers).toEqual([
+      { id: DEFAULT_LAYER_ID, name: DEFAULT_LAYER_NAME, visible: true },
+      { id: 'layer-2', name: 'Props', visible: false }
+    ]);
     expect(loaded.assets[0]!.keys.key0).toBe('spawn');
     expect(loaded.assets[0]!.keys.key5).toBe('safe');
     expect(loaded.assets[0]!.texture?.fileName).toBe('grass.png');
-    expect(loaded.cubes.get(cubeCoord)).toBe('asset-1');
+    expect(loaded.layerCubes.get(DEFAULT_LAYER_ID)?.get(cubeCoord)).toBe('asset-1');
+    expect(loaded.layerCubes.get('layer-2')?.get(cubeCoord)).toBe('asset-1');
 
     // Delete removes project permanently from OPFS
     await repo.deleteProject('uuid-1');

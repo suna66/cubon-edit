@@ -4,9 +4,9 @@
 Requirement IDs or labels: `R002:FR-001`, `R002:FR-002`, `R002:FR-003`, `R002:FR-004`, `R002:FR-005`, `R002:FR-006`, `R002:FR-007`, `R002:FR-008`, `R002:NFR-001`, `R002:NFR-002`, `R002:NFR-003`, `R002:NFR-004`
 
 ### Responsibilities
-- **`OpfsProjectRepository`**: OPFS（Origin Private File System）を用いたプロジェクト単位ディレクトリの保存・一覧取得・ロード・完全削除、および OPFS 利用可否判定。
-- **`ProjectJsonCodec`**: プロジェクトデータの JSON v1 シリアライズ（テクスチャ Base64 埋め込み ON/OFF 選択）および厳格バリデーション付きデシリアライズ（プロトタイプ汚染防御・未埋め込みテクスチャ警告・失敗時ロールバック）。
-- **`GlbExporter`**: 配置済みキューブと参照アセットから glTF 2.0 バイナリ（`.glb`）を生成（1キューブ = `1.0 unit`、Y-up 右手系、アセット単位メッシュ結合、色/不透明度 `BLEND`/テクスチャ、`extras` への `key0`〜`key5` 出力）。
+- **`OpfsProjectRepository`**: OPFS（Origin Private File System）を用いたプロジェクト単位ディレクトリの保存・一覧取得・ロード・完全削除、および OPFS 利用可否判定（`schemaVersion: 2` 保存、読込時は `v1` も `Layer 1` へ自動変換）。
+- **`ProjectJsonCodec`**: プロジェクトデータの JSON v2 シリアライズ（テクスチャ Base64 埋め込み ON/OFF 選択）および厳格バリデーション付きデシリアライズ（`v1`→`v2` 自動変換、プロトタイプ汚染防御、未埋め込みテクスチャ警告、失敗時ロールバック）。
+- **`GlbExporter`**: **表示中レイヤー（`visible === true`）**の配置済みキューブと参照アセットから glTF 2.0 バイナリ（`.glb`）を生成（非アクティブレイヤーの編集用透過は適用せず元不透明度で出力、1キューブ = `1.0 unit`、Y-up 右手系、アセット単位メッシュ結合、`extras` への `key0`〜`key5` 出力）。
 
 ### Interfaces and dependencies
 ```ts
@@ -136,8 +136,8 @@ sequenceDiagram
 - **Import (`parseAndValidate`)**:
   1. `JSON.parse` 実行（構文エラー時は `INVALID_JSON`）。
   2. ルートおよび子オブジェクトに危険キー（`__proto__`, `constructor`, `prototype`）が自前プロパティとして含まれていないか再帰検査（含まれる場合は `INVALID_STRUCTURE`）。
-  3. `schemaVersion === 1` の厳格一致確認（不一致は `UNSUPPORTED_SCHEMA_VERSION`）。
-  4. `maxSize`（各軸 `1..64` 整数）、`assets`（配列・`id` 非空かつ一意・`color` `#rrggbb`・`opacity` `0..100`・`keys` 各キー最大128文字サニタイズ）、`cubes`（座標整数・`0..maxSize-1` 範囲内・重複座標なし・`assetId` が `assets` に存在）を検証する。
+  3. `schemaVersion === 2` または旧 `schemaVersion === 1` の確認（それ以外は `UNSUPPORTED_SCHEMA_VERSION`）。`v1` 読込時は自動的に `layers: [{ id: 'layer-1', name: 'Layer 1', visible: true }]` を補完し全キューブを `layer-1` へ割り当てる。
+  4. `maxSize`（各軸 `1..64` 整数）、`layers`（1件以上・`id` 非空一意・`name` 非空・`visible` boolean）、`assets`（配列・`id` 非空かつ一意・`color` `#rrggbb`・`opacity` `0..100`・`keys` 各キー最大128文字サニタイズ）、`cubes`（座標整数・`0..maxSize-1` 範囲内・同一レイヤー内で重複座標なし・`assetId` / `layerId` 参照整合）を検証する。
   5. 各アセットの `texture` 処理:
      - `dataBase64` あり: Base64 デコード → 5MB 上限確認 → `Blob` 化 → `textureManager.loadFromBlob(...)` でマジックバイト・MIME・画像デコード検証。1件でも失敗したら、このインポート処理で作成済みの全 `TextureRef` を解放して `INVALID_TEXTURE` を返す（全面中止・リーク防止）。
      - `fileName` のみ（`dataBase64` なし）: `texture: null`（単色）で復元し、`missingTextureFileNames` に `fileName` を追加する。

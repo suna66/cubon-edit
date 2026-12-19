@@ -8,7 +8,9 @@ import {
   type CubeAsset,
   type CubeAssetKeys,
   type CubeDiff,
+  type CubeLayer,
   type EditorCommand,
+  type LayerId,
   type ProjectData,
   type TextureRef
 } from '../model/types.ts';
@@ -32,10 +34,15 @@ export class BatchCubeChangeCommand implements EditorCommand {
 
   execute(project: ProjectData): CommandDiff {
     for (const diff of this.changes) {
+      let map = project.layerCubes.get(diff.layerId);
+      if (!map) {
+        map = new Map();
+        project.layerCubes.set(diff.layerId, map);
+      }
       if (diff.nextAssetId === null) {
-        project.cubes.delete(diff.key);
+        map.delete(diff.key);
       } else {
-        project.cubes.set(diff.key, diff.nextAssetId);
+        map.set(diff.key, diff.nextAssetId);
       }
     }
     return {
@@ -50,12 +57,18 @@ export class BatchCubeChangeCommand implements EditorCommand {
     const reversed: CubeDiff[] = [];
     for (let i = this.changes.length - 1; i >= 0; i -= 1) {
       const diff = this.changes[i]!;
+      let map = project.layerCubes.get(diff.layerId);
+      if (!map) {
+        map = new Map();
+        project.layerCubes.set(diff.layerId, map);
+      }
       if (diff.prevAssetId === null) {
-        project.cubes.delete(diff.key);
+        map.delete(diff.key);
       } else {
-        project.cubes.set(diff.key, diff.prevAssetId);
+        map.set(diff.key, diff.prevAssetId);
       }
       reversed.push({
+        layerId: diff.layerId,
         key: diff.key,
         coord: diff.coord,
         prevAssetId: diff.nextAssetId,
@@ -189,11 +202,16 @@ export class UpdateAssetCommand implements EditorCommand {
   }
 }
 
+export interface RemovedCubeRef {
+  readonly layerId: LayerId;
+  readonly key: CoordKey;
+}
+
 export class DeleteAssetCommand implements EditorCommand {
   readonly label = 'Delete Cube Asset';
   private readonly assetSnapshot: CubeAsset;
   private readonly orderIndex: number;
-  private readonly removedKeys: readonly CoordKey[];
+  private readonly removedEntries: readonly RemovedCubeRef[];
   private readonly prevSelectedAssetId: AssetId | null;
   private readonly nextSelectedAssetId: AssetId | null;
   private readonly textureManager: TextureAssetManager;
@@ -201,14 +219,14 @@ export class DeleteAssetCommand implements EditorCommand {
   constructor(
     asset: CubeAsset,
     orderIndex: number,
-    removedKeys: readonly CoordKey[],
+    removedEntries: readonly RemovedCubeRef[],
     prevSelectedAssetId: AssetId | null,
     nextSelectedAssetId: AssetId | null,
     textureManager: TextureAssetManager
   ) {
     this.assetSnapshot = { ...asset, keys: cloneAssetKeys(asset.keys) };
     this.orderIndex = orderIndex;
-    this.removedKeys = removedKeys;
+    this.removedEntries = removedEntries;
     this.prevSelectedAssetId = prevSelectedAssetId;
     this.nextSelectedAssetId = nextSelectedAssetId;
     this.textureManager = textureManager;
@@ -217,11 +235,12 @@ export class DeleteAssetCommand implements EditorCommand {
 
   execute(project: ProjectData): CommandDiff {
     const cubeDiffs: CubeDiff[] = [];
-    for (const key of this.removedKeys) {
-      project.cubes.delete(key);
+    for (const entry of this.removedEntries) {
+      project.layerCubes.get(entry.layerId)?.delete(entry.key);
       cubeDiffs.push({
-        key,
-        coord: parseCoordKey(key),
+        layerId: entry.layerId,
+        key: entry.key,
+        coord: parseCoordKey(entry.key),
         prevAssetId: this.assetSnapshot.id,
         nextAssetId: null
       });
@@ -255,11 +274,17 @@ export class DeleteAssetCommand implements EditorCommand {
     project.assetOrder.splice(insertAt, 0, restored.id);
 
     const cubeDiffs: CubeDiff[] = [];
-    for (const key of this.removedKeys) {
-      project.cubes.set(key, restored.id);
+    for (const entry of this.removedEntries) {
+      let map = project.layerCubes.get(entry.layerId);
+      if (!map) {
+        map = new Map();
+        project.layerCubes.set(entry.layerId, map);
+      }
+      map.set(entry.key, restored.id);
       cubeDiffs.push({
-        key,
-        coord: parseCoordKey(key),
+        layerId: entry.layerId,
+        key: entry.key,
+        coord: parseCoordKey(entry.key),
         prevAssetId: null,
         nextAssetId: restored.id
       });
@@ -275,5 +300,242 @@ export class DeleteAssetCommand implements EditorCommand {
 
   dispose(): void {
     this.textureManager.release(this.assetSnapshot.texture);
+  }
+}
+
+export class AddLayerCommand implements EditorCommand {
+  readonly label = 'Add Layer';
+  private readonly layerSnapshot: CubeLayer;
+  private readonly prevActiveLayerId: LayerId;
+
+  constructor(layer: CubeLayer, prevActiveLayerId: LayerId) {
+    this.layerSnapshot = { ...layer };
+    this.prevActiveLayerId = prevActiveLayerId;
+  }
+
+  execute(project: ProjectData): CommandDiff {
+    project.layers.set(this.layerSnapshot.id, { ...this.layerSnapshot });
+    project.layerOrder.push(this.layerSnapshot.id);
+    if (!project.layerCubes.has(this.layerSnapshot.id)) {
+      project.layerCubes.set(this.layerSnapshot.id, new Map());
+    }
+    return {
+      cubeDiffs: [],
+      assetsChanged: false,
+      layersChanged: true,
+      materialChangedAssetIds: [],
+      removedAssetIds: [],
+      activeLayerId: this.layerSnapshot.id
+    };
+  }
+
+  undo(project: ProjectData): CommandDiff {
+    project.layers.delete(this.layerSnapshot.id);
+    project.layerCubes.delete(this.layerSnapshot.id);
+    const idx = project.layerOrder.indexOf(this.layerSnapshot.id);
+    if (idx >= 0) {
+      project.layerOrder.splice(idx, 1);
+    }
+    return {
+      cubeDiffs: [],
+      assetsChanged: false,
+      layersChanged: true,
+      materialChangedAssetIds: [],
+      removedAssetIds: [],
+      removedLayerIds: [this.layerSnapshot.id],
+      activeLayerId: this.prevActiveLayerId
+    };
+  }
+}
+
+export class DeleteLayerCommand implements EditorCommand {
+  readonly label = 'Delete Layer';
+  private readonly layerSnapshot: CubeLayer;
+  private readonly orderIndex: number;
+  private readonly cubesSnapshot: ReadonlyArray<readonly [CoordKey, AssetId]>;
+  private readonly prevActiveLayerId: LayerId;
+  private readonly nextActiveLayerId: LayerId;
+
+  constructor(
+    layer: CubeLayer,
+    orderIndex: number,
+    cubesMap: ReadonlyMap<CoordKey, AssetId>,
+    prevActiveLayerId: LayerId,
+    nextActiveLayerId: LayerId
+  ) {
+    this.layerSnapshot = { ...layer };
+    this.orderIndex = orderIndex;
+    this.cubesSnapshot = Array.from(cubesMap.entries());
+    this.prevActiveLayerId = prevActiveLayerId;
+    this.nextActiveLayerId = nextActiveLayerId;
+  }
+
+  execute(project: ProjectData): CommandDiff {
+    project.layers.delete(this.layerSnapshot.id);
+    project.layerCubes.delete(this.layerSnapshot.id);
+    const idx = project.layerOrder.indexOf(this.layerSnapshot.id);
+    if (idx >= 0) {
+      project.layerOrder.splice(idx, 1);
+    }
+    return {
+      cubeDiffs: [],
+      assetsChanged: false,
+      layersChanged: true,
+      materialChangedAssetIds: [],
+      removedAssetIds: [],
+      removedLayerIds: [this.layerSnapshot.id],
+      activeLayerId: this.nextActiveLayerId
+    };
+  }
+
+  undo(project: ProjectData): CommandDiff {
+    project.layers.set(this.layerSnapshot.id, { ...this.layerSnapshot });
+    const insertAt = Math.min(this.orderIndex, project.layerOrder.length);
+    project.layerOrder.splice(insertAt, 0, this.layerSnapshot.id);
+    project.layerCubes.set(this.layerSnapshot.id, new Map(this.cubesSnapshot));
+    return {
+      cubeDiffs: this.cubesSnapshot.map(([key, assetId]) => ({
+        layerId: this.layerSnapshot.id,
+        key,
+        coord: parseCoordKey(key),
+        prevAssetId: null,
+        nextAssetId: assetId
+      })),
+      assetsChanged: false,
+      layersChanged: true,
+      materialChangedAssetIds: [],
+      removedAssetIds: [],
+      activeLayerId: this.prevActiveLayerId
+    };
+  }
+}
+
+export class RenameLayerCommand implements EditorCommand {
+  readonly label = 'Rename Layer';
+  private readonly layerId: LayerId;
+  private readonly beforeName: string;
+  private readonly afterName: string;
+
+  constructor(layerId: LayerId, beforeName: string, afterName: string) {
+    this.layerId = layerId;
+    this.beforeName = beforeName;
+    this.afterName = afterName;
+  }
+
+  execute(project: ProjectData): CommandDiff {
+    const layer = project.layers.get(this.layerId);
+    if (layer) {
+      layer.name = this.afterName;
+    }
+    return {
+      cubeDiffs: [],
+      assetsChanged: false,
+      layersChanged: true,
+      materialChangedAssetIds: [],
+      removedAssetIds: []
+    };
+  }
+
+  undo(project: ProjectData): CommandDiff {
+    const layer = project.layers.get(this.layerId);
+    if (layer) {
+      layer.name = this.beforeName;
+    }
+    return {
+      cubeDiffs: [],
+      assetsChanged: false,
+      layersChanged: true,
+      materialChangedAssetIds: [],
+      removedAssetIds: []
+    };
+  }
+}
+
+export class ToggleLayerVisibilityCommand implements EditorCommand {
+  readonly label = 'Toggle Layer Visibility';
+  private readonly layerId: LayerId;
+  private readonly beforeVisible: boolean;
+  private readonly afterVisible: boolean;
+
+  constructor(layerId: LayerId, beforeVisible: boolean, afterVisible: boolean) {
+    this.layerId = layerId;
+    this.beforeVisible = beforeVisible;
+    this.afterVisible = afterVisible;
+  }
+
+  execute(project: ProjectData): CommandDiff {
+    const layer = project.layers.get(this.layerId);
+    if (layer) {
+      layer.visible = this.afterVisible;
+    }
+    return {
+      cubeDiffs: [],
+      assetsChanged: false,
+      layersChanged: true,
+      materialChangedAssetIds: [],
+      removedAssetIds: []
+    };
+  }
+
+  undo(project: ProjectData): CommandDiff {
+    const layer = project.layers.get(this.layerId);
+    if (layer) {
+      layer.visible = this.beforeVisible;
+    }
+    return {
+      cubeDiffs: [],
+      assetsChanged: false,
+      layersChanged: true,
+      materialChangedAssetIds: [],
+      removedAssetIds: []
+    };
+  }
+}
+
+export class ReorderLayerCommand implements EditorCommand {
+  readonly label = 'Reorder Layer';
+  private readonly layerId: LayerId;
+  private readonly fromIndex: number;
+  private readonly toIndex: number;
+
+  constructor(layerId: LayerId, fromIndex: number, toIndex: number) {
+    this.layerId = layerId;
+    this.fromIndex = fromIndex;
+    this.toIndex = toIndex;
+  }
+
+  execute(project: ProjectData): CommandDiff {
+    this.move(project, this.fromIndex, this.toIndex);
+    return {
+      cubeDiffs: [],
+      assetsChanged: false,
+      layersChanged: true,
+      materialChangedAssetIds: [],
+      removedAssetIds: []
+    };
+  }
+
+  undo(project: ProjectData): CommandDiff {
+    this.move(project, this.toIndex, this.fromIndex);
+    return {
+      cubeDiffs: [],
+      assetsChanged: false,
+      layersChanged: true,
+      materialChangedAssetIds: [],
+      removedAssetIds: []
+    };
+  }
+
+  private move(project: ProjectData, from: number, to: number): void {
+    if (from < 0 || from >= project.layerOrder.length || to < 0 || to >= project.layerOrder.length) {
+      return;
+    }
+    if (project.layerOrder[from] !== this.layerId) {
+      return;
+    }
+    const [removed] = project.layerOrder.splice(from, 1);
+    if (removed) {
+      project.layerOrder.splice(to, 0, removed);
+    }
   }
 }

@@ -31,11 +31,13 @@
 | [decisions/ADR-0002-threejs-rendering-and-material-sharing.md](decisions/ADR-0002-threejs-rendering-and-material-sharing.md) | `ADR-0002` | マテリアル共有・メッシュ管理および半透明描画順対策の判断 |
 | [decisions/ADR-0003-react-ui-with-standalone-threejs.md](decisions/ADR-0003-react-ui-with-standalone-threejs.md) | `ADR-0003` | React + Tailwind CSS / daisyUI とスタンドアロン Three.js (WebGPU) 組み合わせの判断 |
 | [decisions/ADR-0004-opfs-storage-and-export-pipeline.md](decisions/ADR-0004-opfs-storage-and-export-pipeline.md) | `ADR-0004` | OPFS ディレクトリ分離保存、JSON v1 厳格検証、アセット単位結合 glb 出力の判断 |
+| [decisions/ADR-0005-layer-model-and-schema-v2.md](decisions/ADR-0005-layer-model-and-schema-v2.md) | `ADR-0005` | レイヤー別配置マップ、2バリアントマテリアル共有、`schemaVersion: 2` 互換方針の判断 |
 | [history/CHG-0001-initial-design.md](history/CHG-0001-initial-design.md) | `CHG-0001` | 初期設計作成履歴 |
 | [history/CHG-0002-webgpu-and-react-daisyui.md](history/CHG-0002-webgpu-and-react-daisyui.md) | `CHG-0002` | WebGPUレンダラ・React + Tailwind CSS / daisyUI 採用・立体グリッド/ツール挙動反映の設計変更履歴 |
 | [history/CHG-0003-cube-asset-keys.md](history/CHG-0003-cube-asset-keys.md) | `CHG-0003` | キューブアセットのカスタムプロパティ `key0`〜`key5` 追加の設計変更履歴 |
 | [history/CHG-0004-persistence-and-export-import.md](history/CHG-0004-persistence-and-export-import.md) | `CHG-0004` | OPFS セーブ/ロード、プロジェクト一覧、JSON Export/Import、glb Export 追加の設計変更履歴 |
 | [history/CHG-0005-collapsible-property-panel.md](history/CHG-0005-collapsible-property-panel.md) | `CHG-0005` | 右側プロパティエリアの折りたたみ／再展開（右端スリムレール化）の設計変更履歴 |
+| [history/CHG-0006-layered-editing.md](history/CHG-0006-layered-editing.md) | `CHG-0006` | レイヤー重ね描き・非アクティブ透過表示・タブUI・`Slice` 改称・`schemaVersion: 2` の設計変更履歴 |
 
 ## 要件トレーサビリティ表
 | Requirement ID or label | Design ID | Design file | Notes |
@@ -74,3 +76,13 @@
 | R002:NFR-002 (OPFS 原子性・非対応環境縮退) | DES-ARCH-001, DES-DATA-004, DES-COMP-005, DES-COMP-006 | [architecture.md](architecture.md), [data/project-model.md](data/project-model.md), [components/ui-layout.md](components/ui-layout.md), [components/persistence-io.md](components/persistence-io.md) | `FileSystemWritableFileStream` 原子的置換、非対応時セーブ/ロード無効化 |
 | R002:NFR-003 (JSON Import 安全性・厳格検証) | DES-DATA-004, DES-COMP-006 | [data/project-model.md](data/project-model.md), [components/persistence-io.md](components/persistence-io.md) | プロトタイプ汚染防御、スキーマ/座標/参照/Base64/5MB/デコード検証 |
 | R002:NFR-004 (切替・削除・出力時のリソース解放) | DES-DATA-002, DES-COMP-001, DES-COMP-005, DES-COMP-006 | [data/project-model.md](data/project-model.md), [components/editor-core.md](components/editor-core.md), [components/ui-layout.md](components/ui-layout.md), [components/persistence-io.md](components/persistence-io.md) | `ObjectURL`・サムネイルURL・一時 glb ジオメトリ/マテリアル解放 |
+| R003:FR-001 (レイヤー別配置・同一座標重ね描き) | DES-DATA-001, DES-COMP-001, DES-COMP-002, DES-COMP-004 | [data/project-model.md](data/project-model.md), [components/editor-core.md](components/editor-core.md), [components/three-viewport.md](components/three-viewport.md) | `layerCubes: Map<LayerId, Map<CoordKey, AssetId>>`、初期 `Layer 1` |
+| R003:FR-002 (非アクティブレイヤー60%透明度表示) | DES-COMP-004 | [components/three-viewport.md](components/three-viewport.md) | `(asset.opacity / 100) * 0.4`、2バリアントマテリアル・`renderOrder` 分離 |
+| R003:FR-003 (右パネル Properties/Layers タブ・レイヤーCRUD) | DES-DATA-001, DES-COMP-001, DES-COMP-005 | [data/project-model.md](data/project-model.md), [components/editor-core.md](components/editor-core.md), [components/ui-layout.md](components/ui-layout.md) | 折りたたみ維持、追加/削除(最後の1件不可)/表示/名前変更/上下並び替え |
+| R003:FR-004 (ツール別レイヤー作用・非表示編集不可) | DES-COMP-002, DES-COMP-004 | [components/editor-core.md](components/editor-core.md), [components/three-viewport.md](components/three-viewport.md) | Brush/Bucket/Eraser=アクティブ限定、Pick=表示中全レイヤー |
+| R003:FR-005 (schemaVersion: 2・v1自動変換・GLB非表示除外) | DES-DATA-004, DES-COMP-006 | [data/project-model.md](data/project-model.md), [components/persistence-io.md](components/persistence-io.md) | GLB は編集用透過なし・元不透明度出力 |
+| R003:FR-006 (レイヤー操作 Undo/Redo・透過OFFトグル) | DES-DATA-003, DES-COMP-001, DES-COMP-005 | [data/project-model.md](data/project-model.md), [components/editor-core.md](components/editor-core.md), [components/ui-layout.md](components/ui-layout.md) | `dimInactiveLayers` トグルを `Layers` ヘッダに配置 |
+| R003:FR-007 (既存ヘッダ Layer → Slice 改称) | DES-COMP-005 | [components/ui-layout.md](components/ui-layout.md) | `Slice: 0 / N`, `Decrease Slice`, `Increase Slice` |
+| R003:NFR-001 (レイヤー上限なし・64規模動作) | DES-ARCH-001, DES-COMP-004 | [architecture.md](architecture.md), [components/three-viewport.md](components/three-viewport.md) | 使用バケットのみ生成・`O(1)` swap-remove |
+| R003:NFR-002 (v1後方互換・不正レイヤー参照拒否) | DES-DATA-004, DES-COMP-006 | [data/project-model.md](data/project-model.md), [components/persistence-io.md](components/persistence-io.md) | `v1`→`Layer 1` 自動変換、重複/不正参照全面中止 |
+| R003:NFR-003 (WebGPU/WebGL2 透過描画整合) | DES-COMP-004 | [components/three-viewport.md](components/three-viewport.md) | `depthWrite: false`・`renderOrder` 分離で重なり保護 |

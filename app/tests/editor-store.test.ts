@@ -2,7 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { EditorStore } from '../src/core/editor-store.ts';
 import { BatchCubeChangeCommand } from '../src/core/commands.ts';
 import { TextureAssetManager, type TextureUrlAdapter } from '../src/model/texture-manager.ts';
-import { MAX_ASSET_KEY_LENGTH, toCoordKey } from '../src/model/types.ts';
+import {
+  DEFAULT_LAYER_ID,
+  DEFAULT_LAYER_NAME,
+  MAX_ASSET_KEY_LENGTH,
+  toCoordKey
+} from '../src/model/types.ts';
 
 function createMockTextureManager() {
   let seq = 1;
@@ -64,7 +69,13 @@ describe('EditorStore', () => {
     const c1 = { x: 1, y: 0, z: 2 };
     store.executeCommand(
       new BatchCubeChangeCommand('Place', [
-        { key: toCoordKey(c1), coord: c1, prevAssetId: null, nextAssetId: secondId }
+        {
+          layerId: DEFAULT_LAYER_ID,
+          key: toCoordKey(c1),
+          coord: c1,
+          prevAssetId: null,
+          nextAssetId: secondId
+        }
       ])
     );
     expect(store.countCubesUsingAsset(secondId)).toBe(1);
@@ -200,6 +211,7 @@ describe('EditorStore', () => {
     store.loadProject({
       meta: { id: 'proj-999', name: 'Dungeon', updatedAt: '2026-12-13T01:00:00.000Z' },
       maxSize: { x: 8, y: 8, z: 8 },
+      layers: [{ id: DEFAULT_LAYER_ID, name: DEFAULT_LAYER_NAME, visible: true }],
       assets: [
         {
           id: 'asset-5',
@@ -210,7 +222,7 @@ describe('EditorStore', () => {
           keys: { key0: 'floor', key1: '', key2: '', key3: '', key4: '', key5: '' }
         }
       ],
-      cubes: new Map([[toCoordKey({ x: 0, y: 0, z: 0 }), 'asset-5']])
+      layerCubes: new Map([[DEFAULT_LAYER_ID, new Map([[toCoordKey({ x: 0, y: 0, z: 0 }), 'asset-5']])]])
     });
 
     expect(revoked).toEqual([]);
@@ -223,5 +235,80 @@ describe('EditorStore', () => {
     store.markDetachedFromStorage();
     expect(store.getSnapshot().projectId).toBeNull();
     expect(store.isDirty()).toBe(true);
+  });
+
+  it('supports layer CRUD, reorder, visibility, dimming toggle, last-layer guard, and undo/redo (CHG-0006)', () => {
+    const { manager } = createMockTextureManager();
+    const store = new EditorStore(manager);
+    const assetA = store.getSnapshot().assets[0]!.id;
+
+    // Starts with 1 default visible layer and dimming enabled
+    expect(store.getSnapshot().layers).toHaveLength(1);
+    expect(store.getSnapshot().layers[0]!.id).toBe(DEFAULT_LAYER_ID);
+    expect(store.getSnapshot().dimInactiveLayers).toBe(true);
+
+    // Last layer cannot be deleted
+    expect(store.deleteLayer(DEFAULT_LAYER_ID)).toBe(false);
+    expect(store.getSnapshot().layers).toHaveLength(1);
+
+    // Add a second layer -> becomes active
+    const layer2Id = store.addLayer();
+    expect(store.getSnapshot().layers).toHaveLength(2);
+    expect(store.getSnapshot().activeLayerId).toBe(layer2Id);
+
+    // Rename layer 2 + Undo/Redo
+    store.renameLayer(layer2Id, '  Props Layer  ');
+    expect(store.getSnapshot().layers.find((l) => l.id === layer2Id)?.name).toBe('Props Layer');
+    expect(store.undo()).toBe(true);
+    expect(store.getSnapshot().layers.find((l) => l.id === layer2Id)?.name).toBe('Layer 2');
+    expect(store.redo()).toBe(true);
+    expect(store.getSnapshot().layers.find((l) => l.id === layer2Id)?.name).toBe('Props Layer');
+
+    // Toggle visibility + Undo/Redo
+    store.toggleLayerVisibility(layer2Id);
+    expect(store.getSnapshot().layers.find((l) => l.id === layer2Id)?.visible).toBe(false);
+    expect(store.undo()).toBe(true);
+    expect(store.getSnapshot().layers.find((l) => l.id === layer2Id)?.visible).toBe(true);
+
+    // Reorder layer 2 up (index 1 -> 0) + Undo/Redo
+    store.moveLayer(layer2Id, 'up');
+    expect(store.getSnapshot().layers.map((l) => l.id)).toEqual([layer2Id, DEFAULT_LAYER_ID]);
+    expect(store.undo()).toBe(true);
+    expect(store.getSnapshot().layers.map((l) => l.id)).toEqual([DEFAULT_LAYER_ID, layer2Id]);
+
+    // Place a cube at the same coordinate on both layers
+    const coord = { x: 2, y: 0, z: 2 };
+    const key = toCoordKey(coord);
+    store.executeCommand(
+      new BatchCubeChangeCommand('Place overlap', [
+        { layerId: DEFAULT_LAYER_ID, key, coord, prevAssetId: null, nextAssetId: assetA },
+        { layerId: layer2Id, key, coord, prevAssetId: null, nextAssetId: assetA }
+      ])
+    );
+    expect(store.countCubesUsingAsset(assetA)).toBe(2);
+    expect(store.countCubesInLayer(layer2Id)).toBe(1);
+
+    // Deleting layer 2 removes its cube, switches active layer, and Undo restores both
+    expect(store.deleteLayer(layer2Id)).toBe(true);
+    expect(store.getSnapshot().layers).toHaveLength(1);
+    expect(store.getSnapshot().activeLayerId).toBe(DEFAULT_LAYER_ID);
+    expect(store.countCubesUsingAsset(assetA)).toBe(1);
+
+    expect(store.undo()).toBe(true);
+    expect(store.getSnapshot().layers).toHaveLength(2);
+    expect(store.countCubesInLayer(layer2Id)).toBe(1);
+    expect(store.countCubesUsingAsset(assetA)).toBe(2);
+
+    // Deleting asset removes its cubes across ALL layers and Undo restores all
+    const assetB = store.addAsset();
+    store.deleteAsset(assetA);
+    expect(store.countCubesUsingAsset(assetA)).toBe(0);
+    expect(store.getSnapshot().assets.some((a) => a.id === assetB)).toBe(true);
+    expect(store.undo()).toBe(true);
+    expect(store.countCubesUsingAsset(assetA)).toBe(2);
+
+    // Dimming toggle is a view setting (does not pollute undo stack)
+    store.setDimInactiveLayers(false);
+    expect(store.getSnapshot().dimInactiveLayers).toBe(false);
   });
 });
