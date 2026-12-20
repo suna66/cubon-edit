@@ -10,7 +10,7 @@ Turn vague ideas into traceable, testable Markdown specifications without invent
 
 ## Rules & file handling
 
-- **Language & structure:** Write ALL user-facing responses, questions, and spec content in Japanese (unless user requests another language), following exact section titles and order in [references/spec-template.md](references/spec-template.md) (keep sections concise for small requests; mark N/A sections briefly).
+- **Language & structure:** Write all user-facing responses, questions, and spec content in Japanese (unless user requests another language), following exact section titles and order in [references/spec-template.md](references/spec-template.md) (keep sections concise for small requests; mark N/A sections briefly).
 - **IDs & provenance:** Keep IDs (`FR-001`, `NFR-001`, `UC-001`, `AC-001`, `Q-001`) ASCII. If `<project-root>/.developer` has valid `prefix=<PREFIX>` (`[A-Z][A-Z0-9]{1,5}`), prepend `<PREFIX>` (no separator) to newly minted IDs; if missing in multi-dev mode or malformed, pause and confirm (use `mk-agents`); preserve existing IDs. Preserve the initial request verbatim in `元要求`. Tag `[確定]` / `[提案]` / `[未決定]` explicitly—never turn proposals or guesses into `[確定]`.
 - **Loose coupling:** Never insert filesystem-path links from specs to `docs/design/`, `docs/qa/`, or `docs/issues/`; reference by stable IDs or labels.
 - **Paths & updates:** Default `docs/spec/<ascii-kebab-feature>.md` (or user-specified path). Read existing files before editing; preserve `元要求`, decisions, IDs, and unrelated content without silently overwriting conflicts or inventing dates. Save if filesystem access exists; otherwise output full Markdown and path without claiming it was saved.
@@ -28,7 +28,7 @@ Turn vague ideas into traceable, testable Markdown specifications without invent
 
 ## Specification readiness gate (scoped to target)
 
-Select the highest level whose ALL mandatory conditions hold:
+Select the highest level whose mandatory conditions all hold:
 
 | Level | Mandatory conditions |
 | :--- | :--- |
