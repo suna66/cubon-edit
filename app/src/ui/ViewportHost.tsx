@@ -91,6 +91,14 @@ export function ViewportHost({
           for (const asset of snap.assets) {
             viewport.syncAssetMaterial(asset);
           }
+          if (event.geometryChangedAssetIds) {
+            for (const assetId of event.geometryChangedAssetIds) {
+              const asset = projectData.assets.get(assetId);
+              if (asset) {
+                viewport.syncAssetGeometry(asset);
+              }
+            }
+          }
           if (event.rebuildCubes) {
             viewport.rebuildAllCubes(
               snap.layers,
@@ -151,9 +159,6 @@ export function ViewportHost({
           snapshot.maxSize.y,
           snapshot.maxSize.z
         )}
-      </div>
-      <div className="pointer-events-none absolute bottom-2.5 left-3 max-w-[calc(100%-120px)] px-2.5 py-1 rounded-md bg-base-100/80 border border-white/10 text-[11px] text-base-content/75">
-        {dict.viewport.controlsHint}
       </div>
     </main>
   );

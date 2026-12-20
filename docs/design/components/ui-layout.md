@@ -1,7 +1,7 @@
 # コンポーネント設計: 4領域UIレイアウト (UI Layout)
 
 ## DES-COMP-005 React + Tailwind CSS / daisyUI 4領域UI構成と英語UI辞書
-Requirement IDs or labels: `FR-001`, `FR-002`, `FR-003`, `FR-005`, `FR-007`, `FR-008`, `FR-009`, `FR-015`, `FR-016`, `NFR-002`, `NFR-003`, `NFR-004`, `R002:FR-001`〜`FR-010`, `R002:NFR-002`
+Requirement IDs or labels: `FR-001`, `FR-002`, `FR-003`, `FR-005`, `FR-007`, `FR-008`, `FR-009`, `FR-015`, `FR-016`, `NFR-002`, `NFR-003`, `NFR-004`, `R002:FR-001`〜`FR-010`, `R002:NFR-002`, `R003:FR-003`, `R003:FR-006`, `R003:FR-007`, `R004:FR-001`, `R004:FR-002`, `R004:FR-003`, `R004:FR-006`, `R004:NFR-004`
 
 ### Responsibilities
 - `React` コンポーネント群＋`Tailwind CSS`＋`daisyUI`（ダークテーマ固定：`data-theme="dark"`）による4領域レイアウト（ヘッダメニュー、左側アセットエリア、中央3Dレベル表示エリア、右側プロパティエリア）の構築。
@@ -34,6 +34,7 @@ export interface UIDictionary {
   readonly assetPanel: {
     title: string;            // "Cube Assets"
     addAsset: string;         // "+ Add Cube"
+    duplicateAsset: string;   // "Duplicate" (R004:FR-001)
     deleteAsset: string;      // "Delete"
     confirmDeleteUsed: (name: string, count: number) => string;
   };
@@ -43,6 +44,11 @@ export interface UIDictionary {
     expandPanel: string;      // "Expand Properties"
     noSelection: string;      // "Select a cube asset to edit properties."
     nameLabel: string;        // "Name"
+    shapeLabel: string;       // "Shape" (R004:FR-002)
+    shapeCube: string;        // "Cube"
+    shapePrism: string;       // "Prism"
+    rotationLabel: string;    // "Rotation" (R004:FR-003)
+    rotationAxes: Record<'x' | 'y' | 'z', string>; // "X" | "Y" | "Z"
     colorLabel: string;       // "Color"
     opacityLabel: string;     // "Opacity"
     textureLabel: string;     // "Texture"
@@ -92,10 +98,10 @@ export interface UIDictionary {
     - `SaveProjectDialog`: 未保存プロジェクトの初回 `Save` 時にプロジェクト名を入力・確定するモーダル。
     - `JsonExportDialog`: JSON Export 時に「Include textures (Base64)」チェックボックスを選択してダウンロードを実行するモーダル。
     - `DiscardConfirmDialog`: `store.isDirty() === true` の状態で `Load` / `New Project` / `Import` を実行しようとした際に破棄確認を行うモーダル（`Cancel` に `autoFocus`）。
-  - `AssetPanel`: 左側アセット一覧・追加・削除、および使用中アセット削除時の確認 `<dialog className="modal">`（`Cancel` に `autoFocus`）。左側パネルは常時表示（`248px`）とする。
+  - `AssetPanel`: 左側アセット一覧・追加・**複製 (`Duplicate`)**・削除、および使用中アセット削除時の確認 `<dialog className="modal">`（`Cancel` に `autoFocus`）。各アセット行にはプレビュースウォッチ（`asset.shape === 'prism'` の場合は CSS `clip-path: polygon(0 0, 100% 0, 0 100%)` 等による直角三角形スウォッチで立方体と視覚識別 `R004:FR-006`）・アセット名・`Duplicate` ボタン（`aria-label="Duplicate <AssetName>"`）・`Delete` ボタンを `248px` 幅に収まるコンパクトレイアウトで配置する。左側パネルは常時表示（`248px`）とする。
   - `PropertyPanel`: 右側パネル（`collapsed: boolean`, `onToggleCollapse: () => void`、`Properties` / `Layers` タブ切替 `R003:FR-003`）。
     - **展開時 (`288px`)**: ヘッダ部に **`Properties` / `Layers` タブ**と `collapsePanel` トグルボタン（`aria-expanded="true"`, `aria-controls="property-panel-body"`）を配置する。
-      - `Properties` タブ: 選択アセットの Name / Color (Picker + HEX) / Opacity (`range` スライダ) / Texture (`Upload` / `Clear`) / Custom Keys（`key0`〜`key5` 単一行テキスト入力6欄、最大 `128` 文字）。タブ切替・アセット切替・折りたたみ時は `PropertyForm` アンマウントの `flushPending()` により未確定入力を安全にコミットする。
+      - `Properties` タブ: 選択アセットの Name / **Shape（`Cube` / `Prism` セレクタ `R004:FR-002`）** / **Rotation（`X` / `Y` / `Z` 各軸 `0° / 90° / 180° / 270°` セレクタ 3列配置 `R004:FR-003`）** / Color (Picker + HEX) / Opacity (`range` スライダ) / Texture (`Upload` / `Clear`) / Custom Keys（`key0`〜`key5` 単一行テキスト入力6欄、最大 `128` 文字）。タブ切替・アセット切替・折りたたみ時は `PropertyForm` アンマウントの `flushPending()` により未確定入力を安全にコミットする。`select` フォーカス時はグローバルショートカットを抑止する。
       - `Layers` タブ: `+ Add Layer` ボタン、「全レイヤー通常表示（透過プレビュー一時OFF）」切替トグル（`dimInactiveLayers`）、およびレイヤー一覧（表示/非表示アイコン、アクティブ選択、インライン名前編集、上下並び替えボタン、確認ダイアログ付き削除ボタン・最後の1件は削除不可）。
     - **折りたたみ時 (`40px` 右端スリムレール)**: 上部に `expandPanel` トグルボタン（`aria-expanded="false"`, `aria-controls="property-panel-body"`）と縦書きラベルのみを表示し、中央3Dビューポート領域を約 `+248px` 拡張する。
   - `ViewportHost`: `<div ref={hostRef} />` を提供し、`useEffect` 内で `ThreeViewport` を `mount()` / `dispose()` する。また `EditorStore` と `GridController` の差分イベントを直接 `ThreeViewport` へ転送し、サムネイル取得用のハンドルを `AppShell` へ公開する。右プロパティパネル開閉によるコンテナ幅変化は `ThreeViewport` 側の `ResizeObserver` で自動追従する。

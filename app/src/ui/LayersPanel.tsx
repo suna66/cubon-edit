@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { LuArrowDown, LuArrowUp, LuEye, LuEyeOff, LuPlus, LuTrash2 } from 'react-icons/lu';
 import type { CubeLayer } from '../model/types.ts';
 import { useEditorServices, useEditorSnapshot } from './editor-context.tsx';
 
@@ -67,26 +68,9 @@ function LayerRow({
           onClick={onToggleVisibility}
         >
           {layer.visible ? (
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 16 16"
-              className="w-3.5 h-3.5 fill-none stroke-current"
-              strokeWidth={1.6}
-            >
-              <path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8z" />
-              <circle cx="8" cy="8" r="2" />
-            </svg>
+            <LuEye className="w-3.5 h-3.5" aria-hidden="true" />
           ) : (
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 16 16"
-              className="w-3.5 h-3.5 fill-none stroke-current opacity-50"
-              strokeWidth={1.6}
-            >
-              <path d="M2 2l12 12" strokeLinecap="round" />
-              <path d="M4.2 5.4A8 8 0 0 0 1.5 8s2.5 4.5 6.5 4.5c1.1 0 2.1-.3 3-.7" />
-              <path d="M6.8 3.6c.4-.1.8-.1 1.2-.1 4 0 6.5 4.5 6.5 4.5a9 9 0 0 1-1.8 2.2" />
-            </svg>
+            <LuEyeOff className="w-3.5 h-3.5 opacity-50" aria-hidden="true" />
           )}
         </button>
 
@@ -134,7 +118,7 @@ function LayerRow({
             title={dict.layersPanel.moveUp}
             onClick={() => onMove('up')}
           >
-            ↑
+            <LuArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -144,17 +128,17 @@ function LayerRow({
             title={dict.layersPanel.moveDown}
             onClick={() => onMove('down')}
           >
-            ↓
+            <LuArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
           <button
             type="button"
-            className="btn btn-ghost btn-xs text-error"
+            className="btn btn-ghost btn-xs btn-square text-error"
             disabled={!canDelete}
-            title={!canDelete ? dict.layersPanel.cannotDeleteLast : undefined}
+            title={!canDelete ? dict.layersPanel.cannotDeleteLast : dict.layersPanel.deleteLayer}
             aria-label={`${dict.layersPanel.deleteLayer} ${layer.name}`}
             onClick={onRequestDelete}
           >
-            {dict.layersPanel.deleteLayer}
+            <LuTrash2 className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -200,10 +184,12 @@ export function LayersPanel() {
       <div className="flex items-center justify-between gap-2">
         <button
           type="button"
-          className="btn btn-primary btn-xs flex-1"
+          className="btn btn-primary btn-xs flex-1 gap-1"
+          aria-label={dict.layersPanel.addLayer}
           onClick={() => store.addLayer()}
         >
-          {dict.layersPanel.addLayer}
+          <LuPlus className="w-3.5 h-3.5" aria-hidden="true" />
+          {dict.layersPanel.addLayer.replace(/^\+\s*/, '')}
         </button>
       </div>
 

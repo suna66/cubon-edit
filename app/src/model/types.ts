@@ -16,6 +16,19 @@ export const CUBE_ASSET_KEY_NAMES = ['key0', 'key1', 'key2', 'key3', 'key4', 'ke
 export type CubeAssetKeyName = (typeof CUBE_ASSET_KEY_NAMES)[number];
 export type CubeAssetKeys = Record<CubeAssetKeyName, string>;
 
+export const ASSET_SHAPES = ['cube', 'prism'] as const;
+export type AssetShape = (typeof ASSET_SHAPES)[number];
+export const DEFAULT_ASSET_SHAPE: AssetShape = 'cube';
+
+export const RIGHT_ANGLE_DEGREES = [0, 90, 180, 270] as const;
+export type RightAngleDegrees = (typeof RIGHT_ANGLE_DEGREES)[number];
+
+export interface AssetRotation {
+  readonly x: RightAngleDegrees;
+  readonly y: RightAngleDegrees;
+  readonly z: RightAngleDegrees;
+}
+
 export type AxisName = 'x' | 'y' | 'z';
 export type GridPlane = 'XZ' | 'XY' | 'YZ';
 export type ToolType = 'brush' | 'bucket' | 'eraser' | 'pick';
@@ -59,6 +72,8 @@ export interface CubeAsset {
   opacity: number;
   texture: TextureRef | null;
   keys: CubeAssetKeys;
+  shape: AssetShape;
+  rotation: AssetRotation;
 }
 
 export interface ProjectMetadata {
@@ -118,6 +133,8 @@ export interface OpfsProjectDocument {
     readonly color: string;
     readonly opacity: number;
     readonly keys: CubeAssetKeys;
+    readonly shape: AssetShape;
+    readonly rotation: AssetRotation;
     readonly texture: OpfsTextureEntry | null;
   }>;
   readonly cubes: ReadonlyArray<SerializedCubeV2>;
@@ -144,6 +161,8 @@ export interface ProjectExportJsonV2 {
     readonly color: string;
     readonly opacity: number;
     readonly keys: CubeAssetKeys;
+    readonly shape: AssetShape;
+    readonly rotation: AssetRotation;
     readonly texture: ExportedTexture | null;
   }>;
   readonly cubes: ReadonlyArray<SerializedCubeV2>;
@@ -175,6 +194,7 @@ export interface CommandDiff {
   readonly assetsChanged: boolean;
   readonly layersChanged?: boolean;
   readonly materialChangedAssetIds: readonly AssetId[];
+  readonly geometryChangedAssetIds?: readonly AssetId[];
   readonly removedAssetIds: readonly AssetId[];
   readonly removedLayerIds?: readonly LayerId[];
   readonly selectedAssetId?: AssetId | null;
@@ -210,7 +230,7 @@ export type StoreChangeEvent =
   | { readonly type: 'project-reset'; readonly snapshot: EditorSnapshot }
   | { readonly type: 'cubes-diff'; readonly diffs: readonly CubeDiff[]; readonly snapshot: EditorSnapshot }
   | { readonly type: 'asset-material'; readonly assetId: AssetId; readonly snapshot: EditorSnapshot }
-  | { readonly type: 'assets-updated'; readonly removedAssetIds: readonly AssetId[]; readonly rebuildCubes: boolean; readonly snapshot: EditorSnapshot }
+  | { readonly type: 'assets-updated'; readonly removedAssetIds: readonly AssetId[]; readonly geometryChangedAssetIds?: readonly AssetId[]; readonly rebuildCubes: boolean; readonly snapshot: EditorSnapshot }
   | { readonly type: 'layers-updated'; readonly removedLayerIds: readonly LayerId[]; readonly rebuildCubes: boolean; readonly snapshot: EditorSnapshot }
   | { readonly type: 'selection-changed'; readonly snapshot: EditorSnapshot }
   | { readonly type: 'tool-changed'; readonly snapshot: EditorSnapshot };
@@ -323,4 +343,32 @@ export function areAssetKeysEqual(a: CubeAssetKeys, b: CubeAssetKeys): boolean {
     }
   }
   return true;
+}
+
+export function createDefaultAssetRotation(): AssetRotation {
+  return { x: 0, y: 0, z: 0 };
+}
+
+export function cloneAssetRotation(rotation: AssetRotation): AssetRotation {
+  return { x: rotation.x, y: rotation.y, z: rotation.z };
+}
+
+export function areAssetRotationsEqual(a: AssetRotation, b: AssetRotation): boolean {
+  return a.x === b.x && a.y === b.y && a.z === b.z;
+}
+
+export function isValidAssetShape(value: unknown): value is AssetShape {
+  return value === 'cube' || value === 'prism';
+}
+
+export function isRightAngleDegrees(value: unknown): value is RightAngleDegrees {
+  return value === 0 || value === 90 || value === 180 || value === 270;
+}
+
+export function cloneCubeAsset(asset: CubeAsset): CubeAsset {
+  return {
+    ...asset,
+    keys: cloneAssetKeys(asset.keys),
+    rotation: cloneAssetRotation(asset.rotation)
+  };
 }

@@ -232,7 +232,9 @@ export class ProjectJsonCodec {
         color: rawAsset.color,
         opacity: rawAsset.opacity,
         texture: resolvedTexture,
-        keys: rawAsset.keys
+        keys: rawAsset.keys,
+        shape: rawAsset.shape,
+        rotation: rawAsset.rotation
       });
     }
 

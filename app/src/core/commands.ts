@@ -1,8 +1,13 @@
 import type { TextureAssetManager } from '../model/texture-manager.ts';
 import {
+  areAssetRotationsEqual,
   cloneAssetKeys,
+  cloneAssetRotation,
+  cloneCubeAsset,
   parseCoordKey,
   type AssetId,
+  type AssetRotation,
+  type AssetShape,
   type CommandDiff,
   type CoordKey,
   type CubeAsset,
@@ -21,6 +26,8 @@ export interface AssetPatch {
   readonly opacity: number;
   readonly texture: TextureRef | null;
   readonly keys: CubeAssetKeys;
+  readonly shape: AssetShape;
+  readonly rotation: AssetRotation;
 }
 
 export class BatchCubeChangeCommand implements EditorCommand {
@@ -95,17 +102,76 @@ export class AddAssetCommand implements EditorCommand {
     prevSelectedAssetId: AssetId | null,
     textureManager: TextureAssetManager
   ) {
-    this.assetSnapshot = { ...asset, keys: cloneAssetKeys(asset.keys) };
+    this.assetSnapshot = cloneCubeAsset(asset);
     this.prevSelectedAssetId = prevSelectedAssetId;
     this.textureManager = textureManager;
     this.textureManager.retain(this.assetSnapshot.texture);
   }
 
   execute(project: ProjectData): CommandDiff {
-    const asset: CubeAsset = { ...this.assetSnapshot, keys: cloneAssetKeys(this.assetSnapshot.keys) };
+    const asset: CubeAsset = cloneCubeAsset(this.assetSnapshot);
     this.textureManager.retain(asset.texture);
     project.assets.set(asset.id, asset);
     project.assetOrder.push(asset.id);
+    return {
+      cubeDiffs: [],
+      assetsChanged: true,
+      materialChangedAssetIds: [asset.id],
+      removedAssetIds: [],
+      selectedAssetId: asset.id
+    };
+  }
+
+  undo(project: ProjectData): CommandDiff {
+    const existing = project.assets.get(this.assetSnapshot.id);
+    if (existing) {
+      this.textureManager.release(existing.texture);
+      project.assets.delete(this.assetSnapshot.id);
+    }
+    const idx = project.assetOrder.indexOf(this.assetSnapshot.id);
+    if (idx >= 0) {
+      project.assetOrder.splice(idx, 1);
+    }
+    return {
+      cubeDiffs: [],
+      assetsChanged: true,
+      materialChangedAssetIds: [],
+      removedAssetIds: [this.assetSnapshot.id],
+      selectedAssetId: this.prevSelectedAssetId
+    };
+  }
+
+  dispose(): void {
+    this.textureManager.release(this.assetSnapshot.texture);
+  }
+}
+
+export class DuplicateAssetCommand implements EditorCommand {
+  readonly label = 'Duplicate Cube Asset';
+  private readonly assetSnapshot: CubeAsset;
+  private readonly insertIndex: number;
+  private readonly prevSelectedAssetId: AssetId | null;
+  private readonly textureManager: TextureAssetManager;
+
+  constructor(
+    asset: CubeAsset,
+    insertIndex: number,
+    prevSelectedAssetId: AssetId | null,
+    textureManager: TextureAssetManager
+  ) {
+    this.assetSnapshot = cloneCubeAsset(asset);
+    this.insertIndex = insertIndex;
+    this.prevSelectedAssetId = prevSelectedAssetId;
+    this.textureManager = textureManager;
+    this.textureManager.retain(this.assetSnapshot.texture);
+  }
+
+  execute(project: ProjectData): CommandDiff {
+    const asset: CubeAsset = cloneCubeAsset(this.assetSnapshot);
+    this.textureManager.retain(asset.texture);
+    project.assets.set(asset.id, asset);
+    const index = Math.min(Math.max(0, this.insertIndex), project.assetOrder.length);
+    project.assetOrder.splice(index, 0, asset.id);
     return {
       cubeDiffs: [],
       assetsChanged: true,
@@ -144,6 +210,7 @@ export class UpdateAssetCommand implements EditorCommand {
   private readonly assetId: AssetId;
   private readonly before: AssetPatch;
   private readonly after: AssetPatch;
+  private readonly geometryChanged: boolean;
   private readonly textureManager: TextureAssetManager;
 
   constructor(
@@ -153,8 +220,19 @@ export class UpdateAssetCommand implements EditorCommand {
     textureManager: TextureAssetManager
   ) {
     this.assetId = assetId;
-    this.before = { ...before, keys: cloneAssetKeys(before.keys) };
-    this.after = { ...after, keys: cloneAssetKeys(after.keys) };
+    this.before = {
+      ...before,
+      keys: cloneAssetKeys(before.keys),
+      rotation: cloneAssetRotation(before.rotation)
+    };
+    this.after = {
+      ...after,
+      keys: cloneAssetKeys(after.keys),
+      rotation: cloneAssetRotation(after.rotation)
+    };
+    this.geometryChanged =
+      this.before.shape !== this.after.shape ||
+      !areAssetRotationsEqual(this.before.rotation, this.after.rotation);
     this.textureManager = textureManager;
     this.textureManager.retain(this.before.texture);
     this.textureManager.retain(this.after.texture);
@@ -166,6 +244,7 @@ export class UpdateAssetCommand implements EditorCommand {
       cubeDiffs: [],
       assetsChanged: true,
       materialChangedAssetIds: [this.assetId],
+      geometryChangedAssetIds: this.geometryChanged ? [this.assetId] : [],
       removedAssetIds: []
     };
   }
@@ -176,6 +255,7 @@ export class UpdateAssetCommand implements EditorCommand {
       cubeDiffs: [],
       assetsChanged: true,
       materialChangedAssetIds: [this.assetId],
+      geometryChangedAssetIds: this.geometryChanged ? [this.assetId] : [],
       removedAssetIds: []
     };
   }
@@ -194,6 +274,8 @@ export class UpdateAssetCommand implements EditorCommand {
     asset.opacity = patch.opacity;
     asset.texture = patch.texture;
     asset.keys = cloneAssetKeys(patch.keys);
+    asset.shape = patch.shape;
+    asset.rotation = cloneAssetRotation(patch.rotation);
   }
 
   dispose(): void {
@@ -224,7 +306,7 @@ export class DeleteAssetCommand implements EditorCommand {
     nextSelectedAssetId: AssetId | null,
     textureManager: TextureAssetManager
   ) {
-    this.assetSnapshot = { ...asset, keys: cloneAssetKeys(asset.keys) };
+    this.assetSnapshot = cloneCubeAsset(asset);
     this.orderIndex = orderIndex;
     this.removedEntries = removedEntries;
     this.prevSelectedAssetId = prevSelectedAssetId;
@@ -264,10 +346,7 @@ export class DeleteAssetCommand implements EditorCommand {
   }
 
   undo(project: ProjectData): CommandDiff {
-    const restored: CubeAsset = {
-      ...this.assetSnapshot,
-      keys: cloneAssetKeys(this.assetSnapshot.keys)
-    };
+    const restored: CubeAsset = cloneCubeAsset(this.assetSnapshot);
     this.textureManager.retain(restored.texture);
     project.assets.set(restored.id, restored);
     const insertAt = Math.min(this.orderIndex, project.assetOrder.length);

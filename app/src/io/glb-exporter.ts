@@ -4,8 +4,12 @@ import { EN_DICTIONARY, type UIDictionary } from '../i18n/en.ts';
 import type { TextureAssetManager } from '../model/texture-manager.ts';
 import {
   cloneAssetKeys,
+  createDefaultAssetRotation,
+  DEFAULT_ASSET_SHAPE,
   parseCoordKey,
   type AssetId,
+  type AssetRotation,
+  type AssetShape,
   type CoordKey,
   type CubeAsset,
   type CubeLayer,
@@ -14,6 +18,10 @@ import {
   type LayerId,
   type TextureRef
 } from '../model/types.ts';
+import {
+  computeCellTransformMatrix,
+  getAssetMeshData
+} from '../viewport/geometry-factory.ts';
 
 export type GlbExportResult =
   | { readonly ok: true; readonly blob: Blob }
@@ -56,61 +64,80 @@ async function loadDefaultGlbTexture(
 }
 
 /**
- * Merges a unit cube BoxGeometry across every coordinate in coords into a single BufferGeometry,
- * keeping each cell (x,y,z) centered at (x+0.5, y+0.5, z+0.5) in Y-up right-handed space (1 cube = 1.0 unit).
+ * Merges a unit cube or triangular prism mesh across every coordinate in coords into a single
+ * BufferGeometry, applying asset rotation around cell center (0,0,0) in Euler 'XYZ' order
+ * and translating each cell (x,y,z) to (x+0.5, y+0.5, z+0.5) (Y-up right-handed, 1 cell = 1.0 unit).
  */
-export function buildMergedCubesGeometry(coords: readonly GridCoord[]): THREE.BufferGeometry {
-  const unitBox = new THREE.BoxGeometry(1, 1, 1);
-  const srcPos = unitBox.getAttribute('position') as THREE.BufferAttribute;
-  const srcNorm = unitBox.getAttribute('normal') as THREE.BufferAttribute;
-  const srcUv = unitBox.getAttribute('uv') as THREE.BufferAttribute;
-  const srcIndex = unitBox.getIndex()!;
+export function buildMergedCubesGeometry(
+  coords: readonly GridCoord[],
+  shape: AssetShape = DEFAULT_ASSET_SHAPE,
+  rotation: AssetRotation = createDefaultAssetRotation()
+): THREE.BufferGeometry {
+  const src = getAssetMeshData(shape);
+  const vertCountPerItem = src.positions.length / 3;
+  const indexCountPerItem = src.indices.length;
+  const itemCount = coords.length;
 
-  const vertCountPerCube = srcPos.count;
-  const indexCountPerCube = srcIndex.count;
-  const cubeCount = coords.length;
+  const positions = new Float32Array(itemCount * vertCountPerItem * 3);
+  const normals = new Float32Array(itemCount * vertCountPerItem * 3);
+  const uvs = new Float32Array(itemCount * vertCountPerItem * 2);
 
-  const positions = new Float32Array(cubeCount * vertCountPerCube * 3);
-  const normals = new Float32Array(cubeCount * vertCountPerCube * 3);
-  const uvs = new Float32Array(cubeCount * vertCountPerCube * 2);
-
-  const totalVerts = cubeCount * vertCountPerCube;
+  const totalVerts = itemCount * vertCountPerItem;
   const indices =
     totalVerts <= 65535
-      ? new Uint16Array(cubeCount * indexCountPerCube)
-      : new Uint32Array(cubeCount * indexCountPerCube);
+      ? new Uint16Array(itemCount * indexCountPerItem)
+      : new Uint32Array(itemCount * indexCountPerItem);
 
-  const posArray = srcPos.array as Float32Array;
-  const normArray = srcNorm.array as Float32Array;
-  const uvArray = srcUv.array as Float32Array;
-  const idxArray = srcIndex.array;
+  const posArray = src.positions;
+  const normArray = src.normals;
+  const uvArray = src.uvs;
+  const idxArray = src.indices;
 
-  for (let c = 0; c < cubeCount; c += 1) {
+  // Compute rotation submatrix once (identical across all instances of this asset)
+  const sampleMat = computeCellTransformMatrix({ x: 0, y: 0, z: 0 }, rotation);
+  const m0 = sampleMat[0]!;
+  const m1 = sampleMat[1]!;
+  const m2 = sampleMat[2]!;
+  const m4 = sampleMat[4]!;
+  const m5 = sampleMat[5]!;
+  const m6 = sampleMat[6]!;
+  const m8 = sampleMat[8]!;
+  const m9 = sampleMat[9]!;
+  const m10 = sampleMat[10]!;
+
+  for (let c = 0; c < itemCount; c += 1) {
     const coord = coords[c]!;
     const cx = coord.x + 0.5;
     const cy = coord.y + 0.5;
     const cz = coord.z + 0.5;
 
-    const vBase3 = c * vertCountPerCube * 3;
-    const vBase2 = c * vertCountPerCube * 2;
-    const vertOffset = c * vertCountPerCube;
-    const iBase = c * indexCountPerCube;
+    const vBase3 = c * vertCountPerItem * 3;
+    const vBase2 = c * vertCountPerItem * 2;
+    const vertOffset = c * vertCountPerItem;
+    const iBase = c * indexCountPerItem;
 
-    for (let v = 0; v < vertCountPerCube; v += 1) {
+    for (let v = 0; v < vertCountPerItem; v += 1) {
       const pOff = v * 3;
-      positions[vBase3 + pOff] = posArray[pOff]! + cx;
-      positions[vBase3 + pOff + 1] = posArray[pOff + 1]! + cy;
-      positions[vBase3 + pOff + 2] = posArray[pOff + 2]! + cz;
+      const px = posArray[pOff]!;
+      const py = posArray[pOff + 1]!;
+      const pz = posArray[pOff + 2]!;
+      positions[vBase3 + pOff] = m0 * px + m4 * py + m8 * pz + cx;
+      positions[vBase3 + pOff + 1] = m1 * px + m5 * py + m9 * pz + cy;
+      positions[vBase3 + pOff + 2] = m2 * px + m6 * py + m10 * pz + cz;
+
+      const nx = normArray[pOff]!;
+      const ny = normArray[pOff + 1]!;
+      const nz = normArray[pOff + 2]!;
+      normals[vBase3 + pOff] = m0 * nx + m4 * ny + m8 * nz;
+      normals[vBase3 + pOff + 1] = m1 * nx + m5 * ny + m9 * nz;
+      normals[vBase3 + pOff + 2] = m2 * nx + m6 * ny + m10 * nz;
     }
-    normals.set(normArray, vBase3);
     uvs.set(uvArray, vBase2);
 
-    for (let i = 0; i < indexCountPerCube; i += 1) {
+    for (let i = 0; i < indexCountPerItem; i += 1) {
       indices[iBase + i] = idxArray[i]! + vertOffset;
     }
   }
-
-  unitBox.dispose();
 
   const merged = new THREE.BufferGeometry();
   merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
@@ -186,7 +213,7 @@ export class GlbExporter {
           continue;
         }
 
-        const geometry = buildMergedCubesGeometry(coords);
+        const geometry = buildMergedCubesGeometry(coords, asset.shape, asset.rotation);
         disposableGeometries.push(geometry);
 
         let map: THREE.Texture | null = null;

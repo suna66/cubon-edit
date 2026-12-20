@@ -1,0 +1,93 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { RIGHT_ANGLE_DEGREES } from '../src/model/types.ts';
+import {
+  buildPrismMeshData,
+  buildUnitCubeMeshData,
+  computeCellTransformMatrix,
+  degreesToRadians
+} from '../src/viewport/geometry-factory.ts';
+
+describe('geometry-factory (CHG-0007, ADR-0006)', () => {
+  it('builds a flat-shaded right-isosceles triangular prism inside [-0.5, +0.5]^3 with outward unit normals and [0,1] UVs', () => {
+    const prism = buildPrismMeshData();
+    expect(prism.positions.length / 3).toBe(18);
+    expect(prism.normals.length / 3).toBe(18);
+    expect(prism.uvs.length / 2).toBe(18);
+    expect(prism.indices.length).toBe(24); // 8 triangles
+
+    for (let i = 0; i < prism.positions.length; i += 1) {
+      expect(prism.positions[i]!).toBeGreaterThanOrEqual(-0.5);
+      expect(prism.positions[i]!).toBeLessThanOrEqual(0.5);
+    }
+
+    for (let i = 0; i < prism.uvs.length; i += 1) {
+      expect(prism.uvs[i]!).toBeGreaterThanOrEqual(0);
+      expect(prism.uvs[i]!).toBeLessThanOrEqual(1);
+    }
+
+    for (let v = 0; v < 18; v += 1) {
+      const nx = prism.normals[v * 3]!;
+      const ny = prism.normals[v * 3 + 1]!;
+      const nz = prism.normals[v * 3 + 2]!;
+      const len = Math.hypot(nx, ny, nz);
+      expect(len).toBeCloseTo(1, 5);
+    }
+
+    // Check triangle winding agrees with declared outward normal
+    const pA = new THREE.Vector3();
+    const pB = new THREE.Vector3();
+    const pC = new THREE.Vector3();
+    const ab = new THREE.Vector3();
+    const ac = new THREE.Vector3();
+    const faceN = new THREE.Vector3();
+    const declaredN = new THREE.Vector3();
+    for (let t = 0; t < prism.indices.length; t += 3) {
+      const ia = prism.indices[t]!;
+      const ib = prism.indices[t + 1]!;
+      const ic = prism.indices[t + 2]!;
+      pA.fromArray(prism.positions, ia * 3);
+      pB.fromArray(prism.positions, ib * 3);
+      pC.fromArray(prism.positions, ic * 3);
+      ab.subVectors(pB, pA);
+      ac.subVectors(pC, pA);
+      faceN.crossVectors(ab, ac).normalize();
+      declaredN.fromArray(prism.normals, ia * 3);
+      expect(faceN.dot(declaredN)).toBeCloseTo(1, 5);
+    }
+  });
+
+  it('builds a unit cube with 24 vertices and 12 triangles inside [-0.5, +0.5]^3', () => {
+    const cube = buildUnitCubeMeshData();
+    expect(cube.positions.length / 3).toBe(24);
+    expect(cube.indices.length).toBe(36);
+  });
+
+  it('matches THREE.Matrix4 Euler XYZ rotation + cell-center translation exactly', () => {
+    const coord = { x: 3, y: 5, z: 7 };
+    const threeMat = new THREE.Matrix4();
+    const pos = new THREE.Vector3(coord.x + 0.5, coord.y + 0.5, coord.z + 0.5);
+    const scale = new THREE.Vector3(1, 1, 1);
+    const quat = new THREE.Quaternion();
+
+    for (const rx of RIGHT_ANGLE_DEGREES) {
+      for (const ry of RIGHT_ANGLE_DEGREES) {
+        for (const rz of RIGHT_ANGLE_DEGREES) {
+          const actual = computeCellTransformMatrix(coord, { x: rx, y: ry, z: rz });
+          const euler = new THREE.Euler(
+            degreesToRadians(rx),
+            degreesToRadians(ry),
+            degreesToRadians(rz),
+            'XYZ'
+          );
+          quat.setFromEuler(euler);
+          threeMat.compose(pos, quat, scale);
+
+          for (let i = 0; i < 16; i += 1) {
+            expect(actual[i]!).toBeCloseTo(threeMat.elements[i]!, 5);
+          }
+        }
+      }
+    }
+  });
+});

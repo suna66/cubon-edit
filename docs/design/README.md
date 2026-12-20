@@ -32,12 +32,14 @@
 | [decisions/ADR-0003-react-ui-with-standalone-threejs.md](decisions/ADR-0003-react-ui-with-standalone-threejs.md) | `ADR-0003` | React + Tailwind CSS / daisyUI とスタンドアロン Three.js (WebGPU) 組み合わせの判断 |
 | [decisions/ADR-0004-opfs-storage-and-export-pipeline.md](decisions/ADR-0004-opfs-storage-and-export-pipeline.md) | `ADR-0004` | OPFS ディレクトリ分離保存、JSON v1 厳格検証、アセット単位結合 glb 出力の判断 |
 | [decisions/ADR-0005-layer-model-and-schema-v2.md](decisions/ADR-0005-layer-model-and-schema-v2.md) | `ADR-0005` | レイヤー別配置マップ、2バリアントマテリアル共有、`schemaVersion: 2` 互換方針の判断 |
+| [decisions/ADR-0006-asset-shape-geometry-and-rotation.md](decisions/ADR-0006-asset-shape-geometry-and-rotation.md) | `ADR-0006` | アセット単位の形状/90度回転保持、共有フラット法線三角柱ジオメトリ、`schemaVersion: 2` 後方互換拡張の判断 |
 | [history/CHG-0001-initial-design.md](history/CHG-0001-initial-design.md) | `CHG-0001` | 初期設計作成履歴 |
 | [history/CHG-0002-webgpu-and-react-daisyui.md](history/CHG-0002-webgpu-and-react-daisyui.md) | `CHG-0002` | WebGPUレンダラ・React + Tailwind CSS / daisyUI 採用・立体グリッド/ツール挙動反映の設計変更履歴 |
 | [history/CHG-0003-cube-asset-keys.md](history/CHG-0003-cube-asset-keys.md) | `CHG-0003` | キューブアセットのカスタムプロパティ `key0`〜`key5` 追加の設計変更履歴 |
 | [history/CHG-0004-persistence-and-export-import.md](history/CHG-0004-persistence-and-export-import.md) | `CHG-0004` | OPFS セーブ/ロード、プロジェクト一覧、JSON Export/Import、glb Export 追加の設計変更履歴 |
 | [history/CHG-0005-collapsible-property-panel.md](history/CHG-0005-collapsible-property-panel.md) | `CHG-0005` | 右側プロパティエリアの折りたたみ／再展開（右端スリムレール化）の設計変更履歴 |
 | [history/CHG-0006-layered-editing.md](history/CHG-0006-layered-editing.md) | `CHG-0006` | レイヤー重ね描き・非アクティブ透過表示・タブUI・`Slice` 改称・`schemaVersion: 2` の設計変更履歴 |
+| [history/CHG-0007-asset-duplicate-and-prism.md](history/CHG-0007-asset-duplicate-and-prism.md) | `CHG-0007` | アセット複製機能・三角柱アセット（底面 `1:1:√2`・高さ `1`）・X/Y/Z 90度回転の設計変更履歴 |
 
 ## 要件トレーサビリティ表
 | Requirement ID or label | Design ID | Design file | Notes |
@@ -86,3 +88,13 @@
 | R003:NFR-001 (レイヤー上限なし・64規模動作) | DES-ARCH-001, DES-COMP-004 | [architecture.md](architecture.md), [components/three-viewport.md](components/three-viewport.md) | 使用バケットのみ生成・`O(1)` swap-remove |
 | R003:NFR-002 (v1後方互換・不正レイヤー参照拒否) | DES-DATA-004, DES-COMP-006 | [data/project-model.md](data/project-model.md), [components/persistence-io.md](components/persistence-io.md) | `v1`→`Layer 1` 自動変換、重複/不正参照全面中止 |
 | R003:NFR-003 (WebGPU/WebGL2 透過描画整合) | DES-COMP-004 | [components/three-viewport.md](components/three-viewport.md) | `depthWrite: false`・`renderOrder` 分離で重なり保護 |
+| R004:FR-001 (アセット複製: 直下挿入・Copy命名・Undo) | DES-DATA-002, DES-COMP-001, DES-COMP-005 | [data/project-model.md](data/project-model.md), [components/editor-core.md](components/editor-core.md), [components/ui-layout.md](components/ui-layout.md) | `Assets` 各行 `Duplicate`、`DuplicateAssetCommand`、テクスチャ参照維持 |
+| R004:FR-002 (三角柱形状サポート・Shape 切替) | DES-DATA-002, DES-COMP-001, DES-COMP-004, DES-COMP-005 | [data/project-model.md](data/project-model.md), [components/editor-core.md](components/editor-core.md), [components/three-viewport.md](components/three-viewport.md), [components/ui-layout.md](components/ui-layout.md) | 上下面 `1:1:√2`・高さ `1`・5面フラット法線、`Properties` `Shape` セレクタ |
+| R004:FR-003 (アセット X/Y/Z 90度単位回転) | DES-DATA-002, DES-COMP-001, DES-COMP-004, DES-COMP-005 | [data/project-model.md](data/project-model.md), [components/editor-core.md](components/editor-core.md), [components/three-viewport.md](components/three-viewport.md), [components/ui-layout.md](components/ui-layout.md) | `0/90/180/270` 度・中心 `(0,0,0)`・オイラー `'XYZ'`、`Cube`/`Prism` 共通 |
+| R004:FR-004 (既存ツール・レイヤー透過との統合) | DES-COMP-001, DES-COMP-004 | [components/editor-core.md](components/editor-core.md), [components/three-viewport.md](components/three-viewport.md) | `Brush`/`Bucket`/`Eraser`/`Pick`・非アクティブ60%透過・Undo/Redo |
+| R004:FR-005 (永続化・JSON v2 後方互換・GLB 形状/回転出力) | DES-DATA-004, DES-COMP-006 | [data/project-model.md](data/project-model.md), [components/persistence-io.md](components/persistence-io.md) | `shape`/`rotation` 省略時補完、不正値拒否、GLB 共有ジオメトリ出力 |
+| R004:FR-006 (アセット一覧での三角柱視覚識別) | DES-COMP-005 | [components/ui-layout.md](components/ui-layout.md) | `prism` アセットの三角形スウォッチ表示 |
+| R004:NFR-001 (64規模インスタンス描画・透過互換) | DES-ARCH-001, DES-COMP-004 | [architecture.md](architecture.md), [components/three-viewport.md](components/three-viewport.md) | 共有ジオメトリ差し替え・インスタンス行列更新 |
+| R004:NFR-002 (旧 v1/v2 後方互換・不正 JSON 拒否) | DES-DATA-004, DES-COMP-006 | [data/project-model.md](data/project-model.md), [components/persistence-io.md](components/persistence-io.md) | `undefined` のみ既定値補完、不正 `shape`/`rotation` は `INVALID_ASSET` 拒否 |
+| R004:NFR-003 (複製・削除・Undo 時のテクスチャ参照カウント安全性) | DES-DATA-002, DES-COMP-001 | [data/project-model.md](data/project-model.md), [components/editor-core.md](components/editor-core.md) | `DuplicateAssetCommand` における `retain`/`release` 対称管理 |
+| R004:NFR-004 (追加 UI ラベルの英語表記統一) | DES-COMP-005 | [components/ui-layout.md](components/ui-layout.md) | `Duplicate`, `Shape`, `Cube`, `Prism`, `Rotation`, `X`/`Y`/`Z` |

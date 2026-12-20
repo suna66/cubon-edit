@@ -22,6 +22,7 @@ export interface UIDictionary {
   readonly assetPanel: {
     readonly title: string;
     readonly addAsset: string;
+    readonly duplicateAsset: string;
     readonly deleteAsset: string;
     readonly emptyList: string;
     readonly defaultAssetName: (index: number) => string;
@@ -36,6 +37,11 @@ export interface UIDictionary {
     readonly expandPanel: string;
     readonly noSelection: string;
     readonly nameLabel: string;
+    readonly shapeLabel: string;
+    readonly shapeCube: string;
+    readonly shapePrism: string;
+    readonly rotationLabel: string;
+    readonly rotationAxes: Record<'x' | 'y' | 'z', string>;
     readonly colorLabel: string;
     readonly colorHexAria: string;
     readonly opacityLabel: string;
@@ -187,6 +193,7 @@ export const EN_DICTIONARY: UIDictionary = {
   assetPanel: {
     title: 'Cube Assets',
     addAsset: '+ Add Cube',
+    duplicateAsset: 'Duplicate',
     deleteAsset: 'Delete',
     emptyList: 'No cube assets. Click "+ Add Cube" to create one.',
     defaultAssetName: (index: number) => `Cube ${index}`,
@@ -202,6 +209,11 @@ export const EN_DICTIONARY: UIDictionary = {
     expandPanel: 'Expand Properties',
     noSelection: 'Select a cube asset to edit properties.',
     nameLabel: 'Name',
+    shapeLabel: 'Shape',
+    shapeCube: 'Cube',
+    shapePrism: 'Prism',
+    rotationLabel: 'Rotation',
+    rotationAxes: { x: 'X', y: 'Y', z: 'Z' },
     colorLabel: 'Color',
     colorHexAria: 'Color Hex Value',
     opacityLabel: 'Opacity',

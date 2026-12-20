@@ -31,7 +31,9 @@ describe('ProjectJsonCodec (R002:FR-005..FR-007, NFR-003)', () => {
         color: '#8899aa',
         opacity: 80,
         texture: uploaded.texture,
-        keys: { key0: 'solid', key1: 'destructible', key2: '', key3: '', key4: '', key5: '' }
+        keys: { key0: 'solid', key1: 'destructible', key2: '', key3: '', key4: '', key5: '' },
+        shape: 'prism',
+        rotation: { x: 0, y: 90, z: 270 }
       }
     ];
     const coord = toCoordKey({ x: 3, y: 2, z: 1 });
@@ -70,6 +72,8 @@ describe('ProjectJsonCodec (R002:FR-005..FR-007, NFR-003)', () => {
     ]);
     expect(imported.assets[0]!.keys.key0).toBe('solid');
     expect(imported.assets[0]!.keys.key1).toBe('destructible');
+    expect(imported.assets[0]!.shape).toBe('prism');
+    expect(imported.assets[0]!.rotation).toEqual({ x: 0, y: 90, z: 270 });
     expect(imported.assets[0]!.texture?.fileName).toBe('wall.png');
     expect(imported.layerCubes.get(DEFAULT_LAYER_ID)?.get(coord)).toBe('asset-1');
     expect(imported.layerCubes.get('layer-2')?.get(coord)).toBe('asset-1');
@@ -98,7 +102,9 @@ describe('ProjectJsonCodec (R002:FR-005..FR-007, NFR-003)', () => {
             color: '#aa7744',
             opacity: 100,
             texture: uploaded.texture,
-            keys: { key0: '', key1: '', key2: '', key3: '', key4: '', key5: '' }
+            keys: { key0: '', key1: '', key2: '', key3: '', key4: '', key5: '' },
+            shape: 'cube',
+            rotation: { x: 0, y: 0, z: 0 }
           }
         ],
         layerCubes: new Map([[DEFAULT_LAYER_ID, new Map()]])
@@ -245,5 +251,82 @@ describe('ProjectJsonCodec (R002:FR-005..FR-007, NFR-003)', () => {
     );
     expect(dupCoordSameLayer.ok).toBe(false);
     if (!dupCoordSameLayer.ok) expect(dupCoordSameLayer.errorCode).toBe('INVALID_CUBE_REF');
+  });
+
+  it('defaults omitted shape/rotation on legacy v1/v2 JSON and rejects invalid shape/rotation values (CHG-0007)', async () => {
+    const codec = new ProjectJsonCodec();
+    const { manager } = createMockTextureManager();
+
+    const legacyV2 = await codec.parseAndValidate(
+      JSON.stringify({
+        schemaVersion: 2,
+        maxSize: { x: 8, y: 8, z: 8 },
+        layers: [{ id: 'layer-1', name: 'Layer 1', visible: true }],
+        assets: [{ id: 'a1', name: 'Old', color: '#112233', opacity: 100, texture: null }],
+        cubes: []
+      }),
+      'fallback',
+      manager
+    );
+    expect(legacyV2.ok).toBe(true);
+    if (legacyV2.ok) {
+      expect(legacyV2.assets[0]!.shape).toBe('cube');
+      expect(legacyV2.assets[0]!.rotation).toEqual({ x: 0, y: 0, z: 0 });
+    }
+
+    const badShape = await codec.parseAndValidate(
+      JSON.stringify({
+        schemaVersion: 2,
+        maxSize: { x: 8, y: 8, z: 8 },
+        layers: [{ id: 'layer-1', name: 'Layer 1', visible: true }],
+        assets: [
+          { id: 'a1', name: 'Bad', color: '#112233', opacity: 100, texture: null, shape: 'sphere' }
+        ],
+        cubes: []
+      }),
+      'fallback',
+      manager
+    );
+    expect(badShape.ok).toBe(false);
+    if (!badShape.ok) expect(badShape.errorCode).toBe('INVALID_ASSET');
+
+    const badRotAngle = await codec.parseAndValidate(
+      JSON.stringify({
+        schemaVersion: 2,
+        maxSize: { x: 8, y: 8, z: 8 },
+        layers: [{ id: 'layer-1', name: 'Layer 1', visible: true }],
+        assets: [
+          {
+            id: 'a1',
+            name: 'BadRot',
+            color: '#112233',
+            opacity: 100,
+            texture: null,
+            rotation: { x: 45, y: 0, z: 0 }
+          }
+        ],
+        cubes: []
+      }),
+      'fallback',
+      manager
+    );
+    expect(badRotAngle.ok).toBe(false);
+    if (!badRotAngle.ok) expect(badRotAngle.errorCode).toBe('INVALID_ASSET');
+
+    const nullRot = await codec.parseAndValidate(
+      JSON.stringify({
+        schemaVersion: 2,
+        maxSize: { x: 8, y: 8, z: 8 },
+        layers: [{ id: 'layer-1', name: 'Layer 1', visible: true }],
+        assets: [
+          { id: 'a1', name: 'NullRot', color: '#112233', opacity: 100, texture: null, rotation: null }
+        ],
+        cubes: []
+      }),
+      'fallback',
+      manager
+    );
+    expect(nullRot.ok).toBe(false);
+    if (!nullRot.ok) expect(nullRot.errorCode).toBe('INVALID_ASSET');
   });
 });

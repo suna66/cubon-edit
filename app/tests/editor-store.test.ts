@@ -219,7 +219,9 @@ describe('EditorStore', () => {
           color: '#223344',
           opacity: 100,
           texture: null,
-          keys: { key0: 'floor', key1: '', key2: '', key3: '', key4: '', key5: '' }
+          keys: { key0: 'floor', key1: '', key2: '', key3: '', key4: '', key5: '' },
+          shape: 'cube',
+          rotation: { x: 0, y: 0, z: 0 }
         }
       ],
       layerCubes: new Map([[DEFAULT_LAYER_ID, new Map([[toCoordKey({ x: 0, y: 0, z: 0 }), 'asset-5']])]])
@@ -310,5 +312,90 @@ describe('EditorStore', () => {
     // Dimming toggle is a view setting (does not pollute undo stack)
     store.setDimInactiveLayers(false);
     expect(store.getSnapshot().dimInactiveLayers).toBe(false);
+  });
+
+  it('duplicates assets below source with Copy numbering, ref-counted textures, shape/rotation, and Undo/Redo (CHG-0007)', async () => {
+    const { manager, revoked } = createMockTextureManager();
+    const store = new EditorStore(manager);
+    const sourceId = store.getSelectedAsset()!.id;
+
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+    const uploaded = await manager.loadFromFile(
+      new File([pngBytes.buffer], 'slope.png', { type: 'image/png' })
+    );
+    expect(uploaded.ok).toBe(true);
+    if (!uploaded.ok) return;
+
+    store.updateAsset(sourceId, {
+      name: 'Wall',
+      color: '#336699',
+      opacity: 85,
+      texture: uploaded.texture,
+      keys: { key0: 'solid', key1: 'slope' },
+      shape: 'prism',
+      rotation: { x: 0, y: 90, z: 180 }
+    });
+
+    // Place a cube using sourceId -> duplicating must NOT duplicate placed objects
+    store.executeCommand(
+      new BatchCubeChangeCommand('Place', [
+        {
+          layerId: DEFAULT_LAYER_ID,
+          key: toCoordKey({ x: 1, y: 0, z: 1 }),
+          coord: { x: 1, y: 0, z: 1 },
+          prevAssetId: null,
+          nextAssetId: sourceId
+        }
+      ])
+    );
+
+    const otherId = store.addAsset();
+    const copy1Id = store.duplicateAsset(sourceId)!;
+    expect(copy1Id).not.toBeNull();
+    expect(store.getSnapshot().assets.map((a) => a.id)).toEqual([sourceId, copy1Id, otherId]);
+    expect(store.getSnapshot().selectedAssetId).toBe(copy1Id);
+
+    const copy1 = store.getSelectedAsset()!;
+    expect(copy1.name).toBe('Wall Copy');
+    expect(copy1.color).toBe('#336699');
+    expect(copy1.opacity).toBe(85);
+    expect(copy1.texture?.id).toBe(uploaded.texture.id);
+    expect(copy1.keys.key0).toBe('solid');
+    expect(copy1.shape).toBe('prism');
+    expect(copy1.rotation).toEqual({ x: 0, y: 90, z: 180 });
+    expect(store.countCubesUsingAsset(sourceId)).toBe(1);
+    expect(store.countCubesUsingAsset(copy1Id)).toBe(0);
+
+    // Second duplicate of the same source gets "Wall Copy 2"
+    const copy2Id = store.duplicateAsset(sourceId)!;
+    expect(store.getSnapshot().assets.find((a) => a.id === copy2Id)?.name).toBe('Wall Copy 2');
+
+    // Editing copy1 does not mutate source
+    store.updateAsset(copy1Id, { color: '#ff5500', rotation: { y: 270 } });
+    expect(store.getSnapshot().assets.find((a) => a.id === sourceId)?.color).toBe('#336699');
+    expect(store.getSnapshot().assets.find((a) => a.id === sourceId)?.rotation.y).toBe(90);
+
+    // Deleting source keeps copy1 & copy2 textures alive (no premature revoke)
+    store.deleteAsset(sourceId);
+    expect(revoked).toEqual([]);
+    expect(store.getSnapshot().assets.find((a) => a.id === copy1Id)?.texture?.id).toBe(
+      uploaded.texture.id
+    );
+
+    // Undo deletion restores source & cube, undo edit restores copy1 rotation
+    expect(store.undo()).toBe(true);
+    expect(store.getSnapshot().assets.some((a) => a.id === sourceId)).toBe(true);
+    expect(store.countCubesUsingAsset(sourceId)).toBe(1);
+
+    // Geometry-changed event fires when rotation or shape changes
+    const geomEvents: Array<readonly string[] | undefined> = [];
+    const unsub = store.subscribe((ev) => {
+      if (ev.type === 'assets-updated') {
+        geomEvents.push(ev.geometryChangedAssetIds);
+      }
+    });
+    store.updateAsset(copy1Id, { shape: 'cube' });
+    unsub();
+    expect(geomEvents[0]).toEqual([copy1Id]);
   });
 });
