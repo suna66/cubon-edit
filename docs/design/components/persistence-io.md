@@ -1,12 +1,12 @@
 # コンポーネント設計: 永続化・エクスポート／インポート (Persistence & Export/Import)
 
 ## DES-COMP-006 OPFS リポジトリ・JSON コーデック・glb エクスポータ
-Requirement IDs or labels: `R002:FR-001`, `R002:FR-002`, `R002:FR-003`, `R002:FR-004`, `R002:FR-005`, `R002:FR-006`, `R002:FR-007`, `R002:FR-008`, `R002:NFR-001`, `R002:NFR-002`, `R002:NFR-003`, `R002:NFR-004`
+Requirement IDs or labels: `R002:FR-001`, `R002:FR-002`, `R002:FR-003`, `R002:FR-004`, `R002:FR-005`, `R002:FR-006`, `R002:FR-007`, `R002:FR-008`, `R002:NFR-001`, `R002:NFR-002`, `R002:NFR-003`, `R002:NFR-004`, `R003:FR-005`, `R003:NFR-002`, `R004:FR-005`, `R004:NFR-002`
 
 ### Responsibilities
-- **`OpfsProjectRepository`**: OPFS（Origin Private File System）を用いたプロジェクト単位ディレクトリの保存・一覧取得・ロード・完全削除、および OPFS 利用可否判定（`schemaVersion: 2` 保存、読込時は `v1` も `Layer 1` へ自動変換）。
-- **`ProjectJsonCodec`**: プロジェクトデータの JSON v2 シリアライズ（テクスチャ Base64 埋め込み ON/OFF 選択）および厳格バリデーション付きデシリアライズ（`v1`→`v2` 自動変換、プロトタイプ汚染防御、未埋め込みテクスチャ警告、失敗時ロールバック）。
-- **`GlbExporter`**: **表示中レイヤー（`visible === true`）**の配置済みキューブと参照アセットから glTF 2.0 バイナリ（`.glb`）を生成（非アクティブレイヤーの編集用透過は適用せず元不透明度で出力、1キューブ = `1.0 unit`、Y-up 右手系、アセット単位メッシュ結合、`extras` への `key0`〜`key5` 出力）。
+- **`OpfsProjectRepository`**: OPFS（Origin Private File System）を用いたプロジェクト単位ディレクトリの保存・一覧取得・ロード・完全削除、および OPFS 利用可否判定（`schemaVersion: 2` 保存、読込時は `v1` も `Layer 1` へ自動変換、および `shape` / `rotation` 後方互換復元）。
+- **`ProjectJsonCodec`**: プロジェクトデータの JSON v2 シリアライズ（テクスチャ Base64 埋め込み ON/OFF、`shape` / `rotation` 常時出力）および厳格バリデーション付きデシリアライズ（`v1`→`v2` 自動変換、`shape` / `rotation` 省略時補完・不正値拒否、プロトタイプ汚染防御、未埋め込みテクスチャ警告、失敗時ロールバック）。
+- **`GlbExporter`**: **表示中レイヤー（`visible === true`）**の配置済みオブジェクトと参照アセットから glTF 2.0 バイナリ（`.glb`）を生成（非アクティブレイヤーの編集用透過は適用せず元不透明度で出力、1 セル = `1.0 unit`、Y-up 右手系、共有ジオメトリファクトリによる `cube` / `prism` 形状＋中心 `(0, 0, 0)`・オイラー `'XYZ'` 回転適用、アセット単位メッシュ結合、`extras` への `key0`〜`key5` 出力）。
 
 ### Interfaces and dependencies
 ```ts
@@ -137,17 +137,17 @@ sequenceDiagram
   1. `JSON.parse` 実行（構文エラー時は `INVALID_JSON`）。
   2. ルートおよび子オブジェクトに危険キー（`__proto__`, `constructor`, `prototype`）が自前プロパティとして含まれていないか再帰検査（含まれる場合は `INVALID_STRUCTURE`）。
   3. `schemaVersion === 2` または旧 `schemaVersion === 1` の確認（それ以外は `UNSUPPORTED_SCHEMA_VERSION`）。`v1` 読込時は自動的に `layers: [{ id: 'layer-1', name: 'Layer 1', visible: true }]` を補完し全キューブを `layer-1` へ割り当てる。
-  4. `maxSize`（各軸 `1..64` 整数）、`layers`（1件以上・`id` 非空一意・`name` 非空・`visible` boolean）、`assets`（配列・`id` 非空かつ一意・`color` `#rrggbb`・`opacity` `0..100`・`keys` 各キー最大128文字サニタイズ）、`cubes`（座標整数・`0..maxSize-1` 範囲内・同一レイヤー内で重複座標なし・`assetId` / `layerId` 参照整合）を検証する。
+  4. `maxSize`（各軸 `1..64` 整数）、`layers`（1件以上・`id` 非空一意・`name` 非空・`visible` boolean）、`assets`（配列・`id` 非空かつ一意・`color` `#rrggbb`・`opacity` `0..100`・`keys` 各キー最大128文字サニタイズ・`shape` 省略時 `'cube'` / 指定時は `'cube' | 'prism'` 厳格検証・`rotation` 省略時 `{ x: 0, y: 0, z: 0 }` / 指定時はプレーンオブジェクトかつ `x/y/z` 各々が `{0, 90, 180, 270}` 厳格検証、違反時は `INVALID_ASSET`）、`cubes`（座標整数・`0..maxSize-1` 範囲内・同一レイヤー内で重複座標なし・`assetId` / `layerId` 参照整合）を検証する。
   5. 各アセットの `texture` 処理:
      - `dataBase64` あり: Base64 デコード → 5MB 上限確認 → `Blob` 化 → `textureManager.loadFromBlob(...)` でマジックバイト・MIME・画像デコード検証。1件でも失敗したら、このインポート処理で作成済みの全 `TextureRef` を解放して `INVALID_TEXTURE` を返す（全面中止・リーク防止）。
      - `fileName` のみ（`dataBase64` なし）: `texture: null`（単色）で復元し、`missingTextureFileNames` に `fileName` を追加する。
   6. `projectName` が空または欠落時は `fallbackProjectName`（インポートファイルの拡張子除去名、または `"Untitled"`）を採用する。
 
-#### 3. `GlbExporter` のメッシュ結合・出力フロー (`R002:FR-008`, `NFR-001`)
-- 配置済みキューブ数が `0` の場合は `{ ok: false, errorCode: 'EMPTY_MAP', ... }` を返す。
-- 配置済みキューブを `assetId` ごとにグルーピングする。
+#### 3. `GlbExporter` のメッシュ結合・出力フロー (`R002:FR-008`, `R003:FR-005`, `R004:FR-005`, `NFR-001`)
+- 表示中レイヤー（`visible === true`）に配置されたオブジェクト数が `0` の場合は `{ ok: false, errorCode: 'EMPTY_MAP', ... }` を返す。
+- 表示中レイヤーの配置オブジェクトを `assetId` ごとにグルーピングする。
 - 各アセットグループについて:
-  1. 所属する各セル `(x, y, z)` に対し、1辺 `1.0` の `BoxGeometry(1, 1, 1)` を `(x + 0.5, y + 0.5, z + 0.5)` へ平行移動したジオメトリを生成し、`mergeGeometries(...)` で単一 `BufferGeometry` へ結合する（ドローコール最適化）。
+  1. 所属する各セル `(x, y, z)` に対し、共有ジオメトリファクトリ `createAssetGeometry(asset.shape)`（`cube` または `prism`）を複製し、`composeCellMatrix(coord, asset.rotation)`（中心 `(0, 0, 0)` 基準のオイラー `'XYZ'` 回転後に `(x + 0.5, y + 0.5, z + 0.5)` へ平行移動）を `applyMatrix4(...)` で適用したジオメトリを生成して `mergeGeometries(...)` で単一 `BufferGeometry` へ結合する（ドローコール最適化）。
   2. `MeshStandardMaterial` を生成し、`color`、`opacity = asset.opacity / 100`、`transparent = asset.opacity < 100`（glTF `alphaMode: "BLEND"`）を設定する。テクスチャがある場合は `TextureAssetManager` の `objectUrl`（または `Blob`）から `THREE.Texture`（`SRGBColorSpace`）を読み込んで `map` に設定する。
   3. `mesh.name = asset.name || asset.id` とし、`mesh.userData` および `material.userData` に `{ assetId: asset.id, assetName: asset.name, keys: { ...asset.keys } }` を設定する（`GLTFExporter` が glTF `extras` へ自動出力する）。
 - 一時 `THREE.Scene` へ全結合メッシュを追加し、`GLTFExporter.parseAsync(scene, { binary: true })` で `ArrayBuffer` を取得して `new Blob([buffer], { type: 'model/gltf-binary' })` を返す。

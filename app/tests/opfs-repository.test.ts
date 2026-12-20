@@ -154,7 +154,9 @@ describe('OpfsProjectRepository (R002:FR-001..FR-004, NFR-002)', () => {
             color: '#44aa55',
             opacity: 90,
             texture: texUpload.texture,
-            keys: { key0: 'spawn', key1: '', key2: '', key3: '', key4: '', key5: 'safe' }
+            keys: { key0: 'spawn', key1: '', key2: '', key3: '', key4: '', key5: 'safe' },
+            shape: 'prism',
+            rotation: { x: 90, y: 180, z: 270 }
           }
         ],
         layerCubes: new Map([
@@ -184,6 +186,8 @@ describe('OpfsProjectRepository (R002:FR-001..FR-004, NFR-002)', () => {
     ]);
     expect(loaded.assets[0]!.keys.key0).toBe('spawn');
     expect(loaded.assets[0]!.keys.key5).toBe('safe');
+    expect(loaded.assets[0]!.shape).toBe('prism');
+    expect(loaded.assets[0]!.rotation).toEqual({ x: 90, y: 180, z: 270 });
     expect(loaded.assets[0]!.texture?.fileName).toBe('grass.png');
     expect(loaded.layerCubes.get(DEFAULT_LAYER_ID)?.get(cubeCoord)).toBe('asset-1');
     expect(loaded.layerCubes.get('layer-2')?.get(cubeCoord)).toBe('asset-1');

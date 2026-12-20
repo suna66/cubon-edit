@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { LuCopy, LuPlus, LuTrash2 } from 'react-icons/lu';
 import { useEditorServices, useEditorSnapshot } from './editor-context.tsx';
 import type { CubeAsset } from '../model/types.ts';
 
@@ -48,10 +49,12 @@ export function AssetPanel() {
         </h2>
         <button
           type="button"
-          className="btn btn-primary btn-xs"
+          className="btn btn-primary btn-xs btn-square"
+          aria-label={dict.assetPanel.addAsset}
+          title={dict.assetPanel.addAsset}
           onClick={() => store.addAsset()}
         >
-          {dict.assetPanel.addAsset}
+          <LuPlus className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       </div>
 
@@ -78,26 +81,43 @@ export function AssetPanel() {
                     onClick={() => store.selectAsset(asset.id)}
                   >
                     <span
+                      data-shape={asset.shape}
                       className="w-6 h-6 rounded border border-white/20 shrink-0 bg-cover bg-center"
                       style={{
                         backgroundColor: asset.color,
                         opacity: asset.opacity / 100,
                         backgroundImage: asset.texture
                           ? `url(${asset.texture.objectUrl})`
-                          : undefined
+                          : undefined,
+                        clipPath:
+                          asset.shape === 'prism'
+                            ? 'polygon(0 0, 100% 0, 0 100%)'
+                            : undefined
                       }}
                     />
                     <span className="truncate text-sm">{asset.name}</span>
                   </button>
 
-                  <button
-                    type="button"
-                    className="btn btn-error btn-soft btn-xs shrink-0"
-                    aria-label={`${dict.assetPanel.deleteAsset} ${asset.name}`}
-                    onClick={() => handleRequestDelete(asset)}
-                  >
-                    {dict.assetPanel.deleteAsset}
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-xs btn-square"
+                      aria-label={`${dict.assetPanel.duplicateAsset} ${asset.name}`}
+                      title={dict.assetPanel.duplicateAsset}
+                      onClick={() => store.duplicateAsset(asset.id)}
+                    >
+                      <LuCopy className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-error btn-soft btn-xs btn-square"
+                      aria-label={`${dict.assetPanel.deleteAsset} ${asset.name}`}
+                      title={dict.assetPanel.deleteAsset}
+                      onClick={() => handleRequestDelete(asset)}
+                    >
+                      <LuTrash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
                 </li>
               );
             })}

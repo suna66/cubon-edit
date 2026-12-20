@@ -2,9 +2,13 @@ import { EN_DICTIONARY, type UIDictionary } from '../i18n/en.ts';
 import type { TextureAssetManager } from '../model/texture-manager.ts';
 import {
   areAssetKeysEqual,
+  areAssetRotationsEqual,
   clampOpacity,
-  cloneAssetKeys,
+  cloneAssetRotation,
+  cloneCubeAsset,
   createDefaultAssetKeys,
+  createDefaultAssetRotation,
+  DEFAULT_ASSET_SHAPE,
   DEFAULT_GRID_SIZE,
   DEFAULT_LAYER_ID,
   DEFAULT_LAYER_NAME,
@@ -15,6 +19,7 @@ import {
   normalizeHexColor,
   sanitizeAssetKeys,
   type AssetId,
+  type AssetRotation,
   type CommandDiff,
   type CoordKey,
   type CubeAsset,
@@ -36,6 +41,7 @@ import {
   BatchCubeChangeCommand,
   DeleteAssetCommand,
   DeleteLayerCommand,
+  DuplicateAssetCommand,
   RenameLayerCommand,
   ReorderLayerCommand,
   ToggleLayerVisibilityCommand,
@@ -97,7 +103,9 @@ export class EditorStore {
       color: DEFAULT_SWATCH_COLORS[0] ?? '#4f86f7',
       opacity: 100,
       texture: null,
-      keys: createDefaultAssetKeys()
+      keys: createDefaultAssetKeys(),
+      shape: DEFAULT_ASSET_SHAPE,
+      rotation: createDefaultAssetRotation()
     };
     this.nextAssetCounter += 1;
 
@@ -139,7 +147,7 @@ export class EditorStore {
     for (const id of this.project.assetOrder) {
       const asset = this.project.assets.get(id);
       if (asset) {
-        assets.push({ ...asset, keys: cloneAssetKeys(asset.keys) });
+        assets.push(cloneCubeAsset(asset));
       }
     }
     const layers: CubeLayer[] = [];
@@ -191,7 +199,7 @@ export class EditorStore {
       return null;
     }
     const asset = this.project.assets.get(this.selectedAssetId);
-    return asset ? { ...asset, keys: cloneAssetKeys(asset.keys) } : null;
+    return asset ? cloneCubeAsset(asset) : null;
   }
 
   subscribe(listener: (event: StoreChangeEvent) => void): () => void {
@@ -249,10 +257,7 @@ export class EditorStore {
     let maxAssetNumber = 0;
 
     for (const asset of input.assets) {
-      const cloned: CubeAsset = {
-        ...asset,
-        keys: cloneAssetKeys(asset.keys)
-      };
+      const cloned: CubeAsset = cloneCubeAsset(asset);
       assets.set(cloned.id, cloned);
       assetOrder.push(cloned.id);
 
@@ -466,11 +471,57 @@ export class EditorStore {
       color,
       opacity: 100,
       texture: null,
-      keys: createDefaultAssetKeys()
+      keys: createDefaultAssetKeys(),
+      shape: DEFAULT_ASSET_SHAPE,
+      rotation: createDefaultAssetRotation()
     };
     const cmd = new AddAssetCommand(newAsset, this.selectedAssetId, this.textureManager);
     this.executeCommand(cmd);
     return newAsset.id;
+  }
+
+  private generateCopyName(sourceName: string): string {
+    const existingNames = new Set<string>();
+    for (const asset of this.project.assets.values()) {
+      existingNames.add(asset.name);
+    }
+    const baseName = `${sourceName} Copy`;
+    if (!existingNames.has(baseName)) {
+      return baseName;
+    }
+    let suffix = 2;
+    while (existingNames.has(`${baseName} ${suffix}`)) {
+      suffix += 1;
+    }
+    return `${baseName} ${suffix}`;
+  }
+
+  duplicateAsset(assetId: AssetId): AssetId | null {
+    const source = this.project.assets.get(assetId);
+    if (!source) {
+      return null;
+    }
+    let index = this.nextAssetCounter;
+    while (this.project.assets.has(`asset-${index}`)) {
+      index += 1;
+    }
+    this.nextAssetCounter = index + 1;
+
+    const duplicated: CubeAsset = {
+      ...cloneCubeAsset(source),
+      id: `asset-${index}`,
+      name: this.generateCopyName(source.name)
+    };
+    const sourceIdx = this.project.assetOrder.indexOf(assetId);
+    const insertIndex = sourceIdx >= 0 ? sourceIdx + 1 : this.project.assetOrder.length;
+    const cmd = new DuplicateAssetCommand(
+      duplicated,
+      insertIndex,
+      this.selectedAssetId,
+      this.textureManager
+    );
+    this.executeCommand(cmd);
+    return duplicated.id;
   }
 
   previewAssetMaterial(assetId: AssetId, patch: Partial<AssetPatch>): void {
@@ -513,13 +564,17 @@ export class EditorStore {
       color: normalizedColor,
       opacity: clampOpacity(after.opacity),
       texture: after.texture,
-      keys: sanitizeAssetKeys(after.keys, sanitizedBefore.keys)
+      keys: sanitizeAssetKeys(after.keys, sanitizedBefore.keys),
+      shape: after.shape,
+      rotation: cloneAssetRotation(after.rotation)
     };
     if (
       sanitizedBefore.name === sanitizedAfter.name &&
       sanitizedBefore.color === sanitizedAfter.color &&
       sanitizedBefore.opacity === sanitizedAfter.opacity &&
       sanitizedBefore.texture?.id === sanitizedAfter.texture?.id &&
+      sanitizedBefore.shape === sanitizedAfter.shape &&
+      areAssetRotationsEqual(sanitizedBefore.rotation, sanitizedAfter.rotation) &&
       areAssetKeysEqual(sanitizedBefore.keys, sanitizedAfter.keys)
     ) {
       return;
@@ -530,7 +585,12 @@ export class EditorStore {
 
   updateAsset(
     assetId: AssetId,
-    patch: Partial<Omit<AssetPatch, 'keys'> & { readonly keys?: Partial<CubeAssetKeys> }>
+    patch: Partial<
+      Omit<AssetPatch, 'keys' | 'rotation'> & {
+        readonly keys?: Partial<CubeAssetKeys>;
+        readonly rotation?: Partial<AssetRotation>;
+      }
+    >
   ): void {
     const existing = this.project.assets.get(assetId);
     if (!existing) {
@@ -541,14 +601,25 @@ export class EditorStore {
       color: existing.color,
       opacity: existing.opacity,
       texture: existing.texture,
-      keys: cloneAssetKeys(existing.keys)
+      keys: { ...existing.keys },
+      shape: existing.shape,
+      rotation: cloneAssetRotation(existing.rotation)
     };
     const after: AssetPatch = {
       name: patch.name !== undefined ? patch.name : before.name,
       color: patch.color !== undefined ? patch.color : before.color,
       opacity: patch.opacity !== undefined ? patch.opacity : before.opacity,
       texture: patch.texture !== undefined ? patch.texture : before.texture,
-      keys: patch.keys !== undefined ? sanitizeAssetKeys(patch.keys, before.keys) : before.keys
+      keys: patch.keys !== undefined ? sanitizeAssetKeys(patch.keys, before.keys) : before.keys,
+      shape: patch.shape !== undefined ? patch.shape : before.shape,
+      rotation:
+        patch.rotation !== undefined
+          ? {
+              x: patch.rotation.x ?? before.rotation.x,
+              y: patch.rotation.y ?? before.rotation.y,
+              z: patch.rotation.z ?? before.rotation.z
+            }
+          : before.rotation
     };
     this.commitAssetUpdate(assetId, before, after);
   }
@@ -694,6 +765,7 @@ export class EditorStore {
       this.emit({
         type: 'assets-updated',
         removedAssetIds: diff.removedAssetIds,
+        geometryChangedAssetIds: diff.geometryChangedAssetIds,
         rebuildCubes: diff.cubeDiffs.length > 0,
         snapshot
       });

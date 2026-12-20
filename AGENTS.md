@@ -1,16 +1,32 @@
 # Project Agent Guide
 
 ## Project Overview
-- **Purpose**: `cube-edit` — a browser-based 3D cube level editor designed for beginners.
-- **Stack**: Web application built with `pnpm`, `Vite`, and `Three.js` (planned stack; application code and `package.json` have not been scaffolded yet).
+- **Purpose**: `cube-edit` — a browser-based 3D cube (voxel) level editor designed for beginners.
+- **Stack**: `pnpm`, `Vite`, `TypeScript`, `React`, `Tailwind CSS`, `daisyUI` (dark theme), `react-icons`, standalone `Three.js` (`three/webgpu` with WebGL2 fallback; no React Three Fiber), `Vitest` + `happy-dom` + `@testing-library/react`, `Playwright` (devDependency).
 
 ## Repository Map
-- Application source (`src/`), test directories, `package.json`, and `pnpm-lock.yaml` do not exist yet. Update this section once the project is scaffolded.
+- `app/`: Web application (`package.json`, `pnpm-lock.yaml`, `vite.config.ts`, `tsconfig.json`).
+  - `app/src/model/`: Pure data types, `TextureAssetManager` (validation & ref-counted ObjectURL/Blob store).
+  - `app/src/core/`: Pure domain logic (`EditorStore`, `commands`, `ToolEngine`, `GridController`, `InputDispatcher`).
+  - `app/src/viewport/`: Standalone Three.js WebGPU viewport (`ThreeViewport`, `CubeMeshManager`, `MaterialRegistry`, `AxisGizmo`, shared `geometry-factory`).
+  - `app/src/io/`: Persistence & export/import (`OpfsProjectRepository`, `ProjectJsonCodec`, `project-schema` v2 with v1 migration, `GlbExporter`).
+  - `app/src/ui/`: React + daisyUI UI (`AppShell`, `HeaderMenu`, `AssetPanel`, `PropertyPanel`, `LayersPanel`, `ViewportHost`, dialogs, `ToastRegion`).
+  - `app/src/i18n/`: English UI dictionary (`en.ts`).
+  - `app/tests/`: Vitest unit and `happy-dom` UI tests.
+- `docs/`: Specifications (`spec/`), design docs (`design/`), QA docs (`qa/`), issue logs (`issues/`), reviews (`review/`).
+- `tasks/`: Backlog and task tracking markdown.
 - `.agents/`: Installed agent workflow definitions; do not modify unless explicitly requested.
 
 ## Setup and Commands
 - **Package Manager**: Use `pnpm` (do not use `npm` or `yarn`).
-- **Install / Develop / Build / Lint / Typecheck / Test**: Not yet defined because `package.json` has not been created yet. Inspect `package.json` once scaffolded rather than assuming script names, and document verified commands here.
+- **Verified Commands (`app/package.json`)**:
+  - Install: `pnpm --dir app install`
+  - Develop: `pnpm --dir app dev`
+  - Typecheck: `pnpm --dir app run typecheck`
+  - Build: `pnpm --dir app run build`
+  - Preview: `pnpm --dir app preview`
+  - Test: `pnpm --dir app test`
+  - Deploy: `pnpm --dir app run deploy` (do not run unless explicitly requested)
 
 ## Implementation Rules
 - Read relevant source files, configuration, and tests before editing; follow established project patterns and conventions.

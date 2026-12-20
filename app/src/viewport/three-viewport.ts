@@ -437,6 +437,10 @@ export class ThreeViewport {
     this.cubeMeshManager.syncAssetMaterial(asset);
   }
 
+  syncAssetGeometry(asset: CubeAsset): void {
+    this.cubeMeshManager.syncAssetGeometry(asset);
+  }
+
   removeAssetMesh(assetId: AssetId): void {
     this.cubeMeshManager.removeAssetBuckets(assetId);
   }

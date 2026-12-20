@@ -3,12 +3,17 @@ import type { AssetPatch } from '../core/commands.ts';
 import {
   clampOpacity,
   cloneAssetKeys,
+  cloneAssetRotation,
   CUBE_ASSET_KEY_NAMES,
   MAX_ASSET_KEY_LENGTH,
   normalizeHexColor,
+  RIGHT_ANGLE_DEGREES,
+  type AssetShape,
+  type AxisName,
   type CubeAsset,
   type CubeAssetKeyName,
-  type CubeAssetKeys
+  type CubeAssetKeys,
+  type RightAngleDegrees
 } from '../model/types.ts';
 import { useEditorServices, useEditorSnapshot } from './editor-context.tsx';
 import { LayersPanel } from './LayersPanel.tsx';
@@ -26,7 +31,9 @@ function toPatch(asset: CubeAsset): AssetPatch {
     color: asset.color,
     opacity: asset.opacity,
     texture: asset.texture,
-    keys: cloneAssetKeys(asset.keys)
+    keys: cloneAssetKeys(asset.keys),
+    shape: asset.shape,
+    rotation: cloneAssetRotation(asset.rotation)
   };
 }
 
@@ -229,6 +236,64 @@ function PropertyForm({ asset }: { readonly asset: CubeAsset }) {
           onBlur={handleNameCommit}
         />
       </div>
+
+      <div className="flex flex-col gap-1.5 mb-4">
+        <label htmlFor="prop-shape" className="text-xs font-medium text-base-content/75">
+          {dict.propertyPanel.shapeLabel}
+        </label>
+        <select
+          id="prop-shape"
+          name="shape"
+          className="select select-bordered select-sm w-full bg-base-100"
+          value={asset.shape}
+          onChange={(e) => {
+            flushPending();
+            store.updateAsset(asset.id, { shape: e.target.value as AssetShape });
+          }}
+        >
+          <option value="cube">{dict.propertyPanel.shapeCube}</option>
+          <option value="prism">{dict.propertyPanel.shapePrism}</option>
+        </select>
+      </div>
+
+      <fieldset className="flex flex-col gap-1.5 mb-4">
+        <legend className="text-xs font-medium text-base-content/75 mb-1">
+          {dict.propertyPanel.rotationLabel}
+        </legend>
+        <div className="grid grid-cols-3 gap-1.5">
+          {(['x', 'y', 'z'] as const satisfies readonly AxisName[]).map((axis) => {
+            const selectId = `prop-rot-${axis}`;
+            return (
+              <div key={axis} className="flex flex-col gap-0.5">
+                <label
+                  htmlFor={selectId}
+                  className="text-[11px] text-base-content/70 text-center"
+                >
+                  {dict.propertyPanel.rotationAxes[axis]}
+                </label>
+                <select
+                  id={selectId}
+                  name={`rotation-${axis}`}
+                  aria-label={`${dict.propertyPanel.rotationLabel} ${dict.propertyPanel.rotationAxes[axis]}`}
+                  className="select select-bordered select-xs w-full bg-base-100 px-1.5"
+                  value={asset.rotation[axis]}
+                  onChange={(e) => {
+                    flushPending();
+                    const degrees = Number(e.target.value) as RightAngleDegrees;
+                    store.updateAsset(asset.id, { rotation: { [axis]: degrees } });
+                  }}
+                >
+                  {RIGHT_ANGLE_DEGREES.map((deg) => (
+                    <option key={deg} value={deg}>
+                      {deg}°
+                    </option>
+                  ))}
+                </select>
+              </div>
+            );
+          })}
+        </div>
+      </fieldset>
 
       <div className="flex flex-col gap-1.5 mb-4">
         <label htmlFor="prop-color-hex" className="text-xs font-medium text-base-content/75">

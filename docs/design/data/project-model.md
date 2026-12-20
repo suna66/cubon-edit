@@ -66,7 +66,7 @@ export interface ProjectData {
 ---
 
 ## DES-DATA-002 キューブアセットおよびテクスチャ参照モデル
-Requirement IDs or labels: `FR-007`, `FR-009`, `FR-016`, `NFR-002`, `NFR-004`
+Requirement IDs or labels: `FR-007`, `FR-009`, `FR-016`, `NFR-002`, `NFR-004`, `R004:FR-001`, `R004:FR-002`, `R004:FR-003`, `R004:NFR-003`
 
 ### Attributes/types/constraints
 ```ts
@@ -81,6 +81,15 @@ export interface TextureRef {
 export type CubeAssetKeyName = 'key0' | 'key1' | 'key2' | 'key3' | 'key4' | 'key5';
 export type CubeAssetKeys = Record<CubeAssetKeyName, string>; // each string: 0..128 chars, default ""
 
+export type AssetShape = 'cube' | 'prism';
+export type RightAngleDegrees = 0 | 90 | 180 | 270;
+
+export interface AssetRotation {
+  readonly x: RightAngleDegrees;
+  readonly y: RightAngleDegrees;
+  readonly z: RightAngleDegrees;
+}
+
 export interface CubeAsset {
   readonly id: AssetId;
   name: string;                 // e.g. "Cube 1" (editable or auto-numbered)
@@ -88,11 +97,17 @@ export interface CubeAsset {
   opacity: number;              // integer 0..100 (%)
   texture: TextureRef | null;   // null when solid color only
   keys: CubeAssetKeys;          // free-form custom metadata fields key0..key5 (FR-016)
+  shape: AssetShape;            // 'cube' (default) | 'prism' (R004:FR-002)
+  rotation: AssetRotation;      // 90-deg steps around local center (0,0,0), Euler 'XYZ' (R004:FR-003)
 }
 ```
 
 - **初期アセット（起動時・新規プロジェクト時）**:
-  - 起動直後から即配置できるよう、初期状態でデフォルトアセットを1件以上（例: `Default White` `#ffffff`, `opacity: 100`, `texture: null`, `keys: { key0: '', ..., key5: '' }`）自動生成し、選択状態にする。
+  - 起動直後から即配置できるよう、初期状態でデフォルトアセットを1件以上（例: `Default White` `#ffffff`, `opacity: 100`, `texture: null`, `keys: { key0: '', ..., key5: '' }`, `shape: 'cube'`, `rotation: { x: 0, y: 0, z: 0 }`）自動生成し、選択状態にする。
+- **形状・回転の性質 (`R004:FR-002`, `R004:FR-003`, `ADR-0006`)**:
+  - `shape` は `'cube'`（`1×1×1` 立方体）または `'prism'`（上下面が `1:1:√2` の直角二等辺三角形、高さ `1` の三角柱）をとる。
+  - `rotation` は X / Y / Z 各軸について離散値 `{0, 90, 180, 270}`（度）を保持し、セル中心 `(0, 0, 0)` を回転中心としてオイラー順 `'XYZ'` で適用する（`cube` / `prism` 共通）。
+  - コマンド履歴およびスナップショット間では `{ ...rotation }` をシャローコピーして参照汚染を防ぐ。
 - **カスタムキー（`key0`〜`key5`）の性質 (`FR-016`)**:
   - `keys` は3D描画マテリアルへ影響しない純粋な文字列メタデータであり、各キー最大 `128` 文字・空文字許容とする。
   - 将来のセーブ/ロード（`NFR-004`）でそのままJSONシリアライズ可能であり、コマンド履歴およびスナップショット間ではシャローコピー（`{ ...keys }`）して参照汚染を防ぐ。
@@ -175,7 +190,7 @@ stateDiagram-v2
 ---
 
 ## DES-DATA-004 永続化・JSON/glb シリアライズスキーマ
-Requirement IDs or labels: `R002:FR-001`〜`FR-008`, `R002:NFR-002`, `R002:NFR-003`, `R003:FR-005`, `R003:NFR-002`
+Requirement IDs or labels: `R002:FR-001`〜`FR-008`, `R002:NFR-002`, `R002:NFR-003`, `R003:FR-005`, `R003:NFR-002`, `R004:FR-005`, `R004:NFR-002`
 
 ### 1. OPFS ディレクトリ・ファイル構造 (`ADR-0004`, `ADR-0005`)
 ```text
@@ -234,13 +249,15 @@ export interface OpfsProjectDocument {
     readonly color: string;
     readonly opacity: number;
     readonly keys: CubeAssetKeys;
+    readonly shape: AssetShape;         // optional on legacy read -> default 'cube'
+    readonly rotation: AssetRotation;   // optional on legacy read -> default { x: 0, y: 0, z: 0 }
     readonly texture: OpfsTextureEntry | null;
   }>;
   readonly cubes: ReadonlyArray<SerializedCubeV2>;
 }
 ```
 
-### 2. JSON Export / Import スキーマ v2（v1 後方互換） (`R002:FR-005`〜`FR-007`, `R003:FR-005`, `R003:NFR-002`)
+### 2. JSON Export / Import スキーマ v2（v1 後方互換・shape/rotation 後方互換） (`R002:FR-005`〜`FR-007`, `R003:FR-005`, `R003:NFR-002`, `R004:FR-005`, `R004:NFR-002`)
 ```ts
 export type ExportedTexture =
   | {
@@ -263,18 +280,21 @@ export interface ProjectExportJsonV2 {
     readonly color: string;
     readonly opacity: number;
     readonly keys: CubeAssetKeys;
+    readonly shape: AssetShape;
+    readonly rotation: AssetRotation;
     readonly texture: ExportedTexture | null;
   }>;
   readonly cubes: ReadonlyArray<SerializedCubeV2>;
 }
 ```
-- **検証・マイグレーション不変条件 (`R002:NFR-003`, `R003:NFR-002`)**:
+- **検証・マイグレーション不変条件 (`R002:NFR-003`, `R003:NFR-002`, `R004:NFR-002`)**:
   - `schemaVersion === 2` および旧 `schemaVersion === 1` を受け入れる（それ以外は `UNSUPPORTED_SCHEMA_VERSION`）。
   - `schemaVersion === 1` 読込時は自動的に `layers: [{ id: 'layer-1', name: 'Layer 1', visible: true }]` を生成し、全キューブへ `layerId: 'layer-1'` を付与して変換する。
   - `schemaVersion === 2` では `layers` が1件以上・`id` 非空一意・`name` 非空・`visible` boolean であることを検証し、`cubes` の各 `layerId` が `layers` 内に存在し、かつ `(layerId, x, y, z)` が重複しないことを検証する（異なる `layerId` 間での同座標重複は許可）。
+  - 各アセットの `shape` / `rotation` は `undefined`（省略）の場合のみ `'cube'` / `{ x: 0, y: 0, z: 0 }` を補完する。`shape` が `'cube' | 'prism'` 以外、または `rotation` がプレーンオブジェクトでない・`x/y/z` のいずれかが `{0, 90, 180, 270}` 以外の値である場合は `INVALID_ASSET` エラーで全面拒否する。
   - `maxSize`（各軸 `1..64` 整数）、`assets`（`id` 非空一意、`color` `#rrggbb`、`opacity` `0..100`、`keys` 各128文字）、埋め込み Base64 画像（5MB上限・デコード検証）、危険キー（`__proto__`, `constructor`, `prototype`）検査は維持する。
 
-### 3. glb Export データマッピング (`R002:FR-008`, `R003:FR-005`)
+### 3. glb Export データマッピング (`R002:FR-008`, `R003:FR-005`, `R004:FR-005`)
 - **対象レイヤー**: `visible === true` のレイヤーのみを出力対象とし、非表示レイヤーは除外する。
 - **不透明度**: 非アクティブレイヤーの編集用透過（`0.4`）は適用せず、各アセット本来の `opacity / 100` で出力する。
-- **座標系・スケール・メッシュ構成**: glTF 2.0 標準の右手系 Y-up、1 キューブ = `1.0 unit`、セル `(x, y, z)` の中心は `(x + 0.5, y + 0.5, z + 0.5)`。同一 `AssetId` を参照する表示中レイヤーの全配置キューブを 1 つの結合 `BufferGeometry` / `Mesh` へ統合し、`extras` に `{ assetId, assetName, keys }` を出力する。
+- **座標系・スケール・形状・回転・メッシュ構成**: glTF 2.0 標準の右手系 Y-up、1 セル = `1.0 unit`、セル `(x, y, z)` の中心は `(x + 0.5, y + 0.5, z + 0.5)`。各アセットの `shape`（`cube` / `prism`）に応じた共有基準ジオメトリへ中心 `(0, 0, 0)` 基準のオイラー `'XYZ'` 回転（`asset.rotation`）とセル中心への平行移動を適用し、同一 `AssetId` を参照する表示中レイヤーの全配置オブジェクトを 1 つの結合 `BufferGeometry` / `Mesh` へ統合して `extras` に `{ assetId, assetName, keys }` を出力する。

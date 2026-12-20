@@ -48,7 +48,9 @@ describe('GlbExporter (R002:FR-008, AC-010)', () => {
             color: '#ffffff',
             opacity: 100,
             texture: null,
-            keys: { key0: '', key1: '', key2: '', key3: '', key4: '', key5: '' }
+            keys: { key0: '', key1: '', key2: '', key3: '', key4: '', key5: '' },
+            shape: 'cube',
+            rotation: { x: 0, y: 0, z: 0 }
           }
         ],
         layerCubes: new Map([[DEFAULT_LAYER_ID, new Map()]])
@@ -82,7 +84,9 @@ describe('GlbExporter (R002:FR-008, AC-010)', () => {
             color: '#ff0000',
             opacity: 100,
             texture: null,
-            keys: { key0: 'wall', key1: '', key2: '', key3: '', key4: '', key5: 'solid' }
+            keys: { key0: 'wall', key1: '', key2: '', key3: '', key4: '', key5: 'solid' },
+            shape: 'cube',
+            rotation: { x: 0, y: 0, z: 0 }
           },
           {
             id: 'asset-glass',
@@ -90,7 +94,9 @@ describe('GlbExporter (R002:FR-008, AC-010)', () => {
             color: '#00aaff',
             opacity: 50,
             texture: null,
-            keys: { key0: 'window', key1: '', key2: '', key3: '', key4: '', key5: '' }
+            keys: { key0: 'window', key1: '', key2: '', key3: '', key4: '', key5: '' },
+            shape: 'cube',
+            rotation: { x: 0, y: 0, z: 0 }
           }
         ],
         layerCubes: new Map([[DEFAULT_LAYER_ID, cubes]])
@@ -141,7 +147,9 @@ describe('GlbExporter (R002:FR-008, AC-010)', () => {
             color: '#ffffff',
             opacity: 100,
             texture: null,
-            keys: { key0: '', key1: '', key2: '', key3: '', key4: '', key5: '' }
+            keys: { key0: '', key1: '', key2: '', key3: '', key4: '', key5: '' },
+            shape: 'cube',
+            rotation: { x: 0, y: 0, z: 0 }
           },
           {
             id: 'hidden-asset',
@@ -149,7 +157,9 @@ describe('GlbExporter (R002:FR-008, AC-010)', () => {
             color: '#000000',
             opacity: 100,
             texture: null,
-            keys: { key0: '', key1: '', key2: '', key3: '', key4: '', key5: '' }
+            keys: { key0: '', key1: '', key2: '', key3: '', key4: '', key5: '' },
+            shape: 'cube',
+            rotation: { x: 0, y: 0, z: 0 }
           }
         ],
         layerCubes: new Map([
@@ -167,5 +177,48 @@ describe('GlbExporter (R002:FR-008, AC-010)', () => {
     expect(materials).toHaveLength(1);
     expect(materials[0]!.name).toBe('Visible');
     expect(materials[0]!.alphaMode).toBeUndefined();
+  });
+
+  it('exports rotated prism geometry with 18 vertices / 24 indices inside cell bounds (CHG-0007)', async () => {
+    const exporter = new GlbExporter();
+    const manager = createMockTextureManager();
+
+    const res = await exporter.exportToGlb(
+      {
+        maxSize: { x: 4, y: 4, z: 4 },
+        layers: [{ id: 'layer-1', name: 'Layer 1', visible: true }],
+        assets: [
+          {
+            id: 'prism-1',
+            name: 'Ramp',
+            color: '#33aaee',
+            opacity: 100,
+            texture: null,
+            keys: { key0: 'ramp', key1: '', key2: '', key3: '', key4: '', key5: '' },
+            shape: 'prism',
+            rotation: { x: 0, y: 90, z: 0 }
+          }
+        ],
+        layerCubes: new Map([['layer-1', new Map([[toCoordKey({ x: 2, y: 0, z: 1 }), 'prism-1']])]])
+      },
+      manager
+    );
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const gltf = extractGltfJsonChunk(await res.blob.arrayBuffer());
+    const accessors = gltf.accessors as Array<Record<string, unknown>>;
+    const posAccessor = accessors.find((a) => a.type === 'VEC3' && a.count === 18)!;
+    const idxAccessor = accessors.find((a) => a.type === 'SCALAR' && a.count === 24)!;
+    expect(posAccessor).toBeDefined();
+    expect(idxAccessor).toBeDefined();
+    const min = posAccessor.min as number[];
+    const max = posAccessor.max as number[];
+    expect(min[0]!).toBeCloseTo(2, 5);
+    expect(max[0]!).toBeCloseTo(3, 5);
+    expect(min[1]!).toBeCloseTo(0, 5);
+    expect(max[1]!).toBeCloseTo(1, 5);
+    expect(min[2]!).toBeCloseTo(1, 5);
+    expect(max[2]!).toBeCloseTo(2, 5);
   });
 });

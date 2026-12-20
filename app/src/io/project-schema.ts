@@ -1,11 +1,16 @@
 import {
   clampOpacity,
   cloneAssetKeys,
+  cloneAssetRotation,
   createDefaultAssetKeys,
+  createDefaultAssetRotation,
+  DEFAULT_ASSET_SHAPE,
   DEFAULT_LAYER_ID,
   DEFAULT_LAYER_NAME,
   GRID_MAX_SIZE,
   GRID_MIN_SIZE,
+  isRightAngleDegrees,
+  isValidAssetShape,
   isWithinBounds,
   LEGACY_PROJECT_SCHEMA_VERSION,
   normalizeHexColor,
@@ -13,6 +18,8 @@ import {
   sanitizeAssetKeys,
   toCoordKey,
   type AssetId,
+  type AssetRotation,
+  type AssetShape,
   type CoordKey,
   type CubeAsset,
   type CubeAssetKeys,
@@ -74,6 +81,8 @@ export interface ValidatedRawAsset {
   readonly color: string;
   readonly opacity: number;
   readonly keys: CubeAssetKeys;
+  readonly shape: AssetShape;
+  readonly rotation: AssetRotation;
   readonly rawTexture: unknown;
 }
 
@@ -205,6 +214,26 @@ export function validateCommonProjectPayload(root: unknown): ValidatedBasePayloa
       keys = sanitizeAssetKeys(item.keys as Partial<CubeAssetKeys>);
     }
 
+    let shape: AssetShape = DEFAULT_ASSET_SHAPE;
+    if (item.shape !== undefined) {
+      if (!isValidAssetShape(item.shape)) {
+        return { ok: false, errorCode: 'INVALID_ASSET' };
+      }
+      shape = item.shape;
+    }
+
+    let rotation: AssetRotation = createDefaultAssetRotation();
+    if (item.rotation !== undefined) {
+      if (!isPlainRecord(item.rotation)) {
+        return { ok: false, errorCode: 'INVALID_ASSET' };
+      }
+      const { x: rx, y: ry, z: rz } = item.rotation;
+      if (!isRightAngleDegrees(rx) || !isRightAngleDegrees(ry) || !isRightAngleDegrees(rz)) {
+        return { ok: false, errorCode: 'INVALID_ASSET' };
+      }
+      rotation = { x: rx, y: ry, z: rz };
+    }
+
     assetIds.add(item.id);
     rawAssets.push({
       id: item.id,
@@ -212,6 +241,8 @@ export function validateCommonProjectPayload(root: unknown): ValidatedBasePayloa
       color: normalizedColor,
       opacity: clampOpacity(item.opacity),
       keys: cloneAssetKeys(keys),
+      shape,
+      rotation,
       rawTexture: item.texture ?? null
     });
   }
@@ -287,6 +318,8 @@ export function buildCubeAssetListForSerialization<TTexture>(
     readonly color: string;
     readonly opacity: number;
     readonly keys: CubeAssetKeys;
+    readonly shape: AssetShape;
+    readonly rotation: AssetRotation;
     readonly texture: TTexture | null;
   }>
 > {
@@ -297,6 +330,8 @@ export function buildCubeAssetListForSerialization<TTexture>(
       color: asset.color,
       opacity: asset.opacity,
       keys: cloneAssetKeys(asset.keys),
+      shape: asset.shape,
+      rotation: cloneAssetRotation(asset.rotation),
       texture: await mapTexture(asset, index)
     }))
   );

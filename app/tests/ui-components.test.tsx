@@ -395,7 +395,9 @@ describe('React UI components (CHG-0002, REV-001)', () => {
             color: '#333333',
             opacity: 100,
             texture: null,
-            keys: { key0: 'road', key1: '', key2: '', key3: '', key4: '', key5: '' }
+            keys: { key0: 'road', key1: '', key2: '', key3: '', key4: '', key5: '' },
+            shape: 'cube',
+            rotation: { x: 0, y: 0, z: 0 }
           }
         ],
         layerCubes: new Map([[DEFAULT_LAYER_ID, new Map([[toCoordKey({ x: 1, y: 0, z: 1 }), 'asset-1']])]])
@@ -606,5 +608,46 @@ describe('React UI components (CHG-0002, REV-001)', () => {
     fireEvent.click(propertiesTab);
     expect(propertiesTab.getAttribute('aria-selected')).toBe('true');
     expect(screen.getByLabelText(EN_DICTIONARY.propertyPanel.nameLabel)).toBeTruthy();
+  });
+
+  it('duplicates assets in AssetPanel, switches Shape to Prism with triangular swatch, and updates XYZ rotation (CHG-0007)', () => {
+    const { services } = createServices();
+    const initialAsset = services.store.getSnapshot().assets[0]!;
+
+    const { container } = render(
+      <ToastProvider>
+        <EditorProvider injectedServices={services}>
+          <AssetPanel />
+          <PropertyPanel />
+        </EditorProvider>
+      </ToastProvider>
+    );
+
+    // Change shape to Prism and rotation Y to 90 deg
+    const shapeSelect = screen.getByLabelText(EN_DICTIONARY.propertyPanel.shapeLabel) as HTMLSelectElement;
+    fireEvent.change(shapeSelect, { target: { value: 'prism' } });
+    expect(services.store.getSelectedAsset()!.shape).toBe('prism');
+
+    const rotYSelect = screen.getByLabelText(
+      `${EN_DICTIONARY.propertyPanel.rotationLabel} ${EN_DICTIONARY.propertyPanel.rotationAxes.y}`
+    ) as HTMLSelectElement;
+    fireEvent.change(rotYSelect, { target: { value: '90' } });
+    expect(services.store.getSelectedAsset()!.rotation).toEqual({ x: 0, y: 90, z: 0 });
+
+    // Prism swatch uses data-shape="prism"
+    expect(container.querySelector('[data-shape="prism"]')).toBeTruthy();
+
+    // Duplicate asset from AssetPanel
+    const dupBtn = screen.getByRole('button', {
+      name: `${EN_DICTIONARY.assetPanel.duplicateAsset} ${initialAsset.name}`
+    });
+    fireEvent.click(dupBtn);
+
+    const assets = services.store.getSnapshot().assets;
+    expect(assets).toHaveLength(2);
+    expect(assets[1]!.name).toBe(`${initialAsset.name} Copy`);
+    expect(assets[1]!.shape).toBe('prism');
+    expect(assets[1]!.rotation).toEqual({ x: 0, y: 90, z: 0 });
+    expect(services.store.getSnapshot().selectedAssetId).toBe(assets[1]!.id);
   });
 });

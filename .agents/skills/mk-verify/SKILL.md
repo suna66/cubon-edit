@@ -29,7 +29,7 @@ Static cross-artifact consistency and traceability verifier. Not code review (`m
 3. **Completeness & consistency:** Flag missing downstream evidence, relevant orphans, and contradictions across behavior, interfaces, validation, data models, AC, ADRs, and task claims (distinguishing confirmed mismatches from ambiguity).
 4. **Change impact:** When a reliable baseline exists, assess whether changed specs/designs/code leave dependent artifacts stale.
 5. **Classify:** `Aligned (static)`, `Mismatch`, `Missing evidence`, `Ambiguous`, `Stale`, or `Not applicable`; severity `Critical`/`High`/`Medium`/`Low` by impact + confidence.
-6. **Report & handoffs:** Write report per [references/report-template.md](references/report-template.md) with traceability matrix, prioritized gaps + exact evidence locations, open questions, limitations, and owning-skill recommendations (`mk-spec`, `mk-design`, `mk-qa`, `mk-tester`, `mk-implement`, `mk-master`, `mk-review`, `mk-fix`). Never auto-invoke mutations.
+6. **Report & handoffs:** Write the report using the report template with a traceability matrix, prioritized gaps + exact evidence locations, open questions, limitations, and owning-skill recommendations (`mk-spec`, `mk-design`, `mk-qa`, `mk-tester`, `mk-implement`, `mk-master`, `mk-review`, `mk-fix`). Never auto-invoke mutations.
 
 ## Output
 

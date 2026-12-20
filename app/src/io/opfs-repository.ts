@@ -330,7 +330,9 @@ export class OpfsProjectRepository {
           color: rawAsset.color,
           opacity: rawAsset.opacity,
           texture,
-          keys: rawAsset.keys
+          keys: rawAsset.keys,
+          shape: rawAsset.shape,
+          rotation: rawAsset.rotation
         });
       }
 

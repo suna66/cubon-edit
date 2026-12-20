@@ -1,8 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
+import { LuBrush, LuEraser, LuPaintBucket, LuPipette } from 'react-icons/lu';
+import type { IconType } from 'react-icons';
 import { getNormalAxis, type GridPlane, type ToolType } from '../model/types.ts';
 import { useEditorServices, useEditorSnapshot, useGridState } from './editor-context.tsx';
 
 const TOOLS: readonly ToolType[] = ['brush', 'bucket', 'eraser', 'pick'];
+const TOOL_ICONS: Record<ToolType, IconType> = {
+  brush: LuBrush,
+  bucket: LuPaintBucket,
+  eraser: LuEraser,
+  pick: LuPipette
+};
 const PLANES: readonly GridPlane[] = ['XZ', 'XY', 'YZ'];
 
 export function HeaderMenu({
@@ -139,15 +147,18 @@ export function HeaderMenu({
         <div className="join" role="group" aria-label={dict.header.toolGroupLabel}>
           {TOOLS.map((tool) => {
             const active = snapshot.activeTool === tool;
+            const Icon = TOOL_ICONS[tool];
             return (
               <button
                 key={tool}
                 type="button"
-                className={`btn btn-sm join-item ${active ? 'btn-primary' : 'btn-ghost bg-base-300/60'}`}
+                className={`btn btn-sm btn-square join-item ${active ? 'btn-primary' : 'btn-ghost bg-base-300/60'}`}
                 aria-pressed={active}
+                aria-label={dict.header.tools[tool]}
+                title={dict.header.tools[tool]}
                 onClick={() => toolEngine.setActiveTool(tool)}
               >
-                {dict.header.tools[tool]}
+                <Icon className="w-4 h-4" aria-hidden="true" />
               </button>
             );
           })}

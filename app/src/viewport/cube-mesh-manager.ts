@@ -4,6 +4,7 @@ import {
   DEFAULT_LAYER_ID,
   parseCoordKey,
   type AssetId,
+  type AssetShape,
   type CoordKey,
   type CubeAsset,
   type CubeDiff,
@@ -11,6 +12,10 @@ import {
   type GridCoord,
   type LayerId
 } from '../model/types.ts';
+import {
+  computeCellTransformMatrix,
+  getAssetMeshData
+} from './geometry-factory.ts';
 import type { MaterialRegistry } from './material-registry.ts';
 
 interface LayerAssetBucket {
@@ -45,13 +50,26 @@ function computeRenderOrder(isDimmed: boolean, assetOpacity: number): number {
   return assetOpacity < 100 ? 2 : 0;
 }
 
+function createSharedGeometry(shape: AssetShape): THREE.BufferGeometry {
+  const data = getAssetMeshData(shape);
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
+  geom.setAttribute('normal', new THREE.BufferAttribute(data.normals, 3));
+  geom.setAttribute('uv', new THREE.BufferAttribute(data.uvs, 2));
+  geom.setIndex(new THREE.BufferAttribute(data.indices, 1));
+  geom.computeBoundingSphere();
+  return geom;
+}
+
 /**
- * Renders placed cubes via per-(layerId, assetId) THREE.InstancedMesh with O(1) swap-remove,
- * per-layer visibility, and inactive-layer transparency variants (ADR-0005, DES-COMP-004).
+ * Renders placed objects via per-(layerId, assetId) THREE.InstancedMesh with O(1) swap-remove,
+ * shared cube/prism geometries, asset-level XYZ rotation around cell center (0,0,0),
+ * per-layer visibility, and inactive-layer transparency variants (ADR-0005, ADR-0006, DES-COMP-004).
  */
 export class CubeMeshManager {
   private readonly rootGroup = new THREE.Group();
-  private readonly geometry = new THREE.BoxGeometry(1, 1, 1);
+  private readonly cubeGeometry = createSharedGeometry('cube');
+  private readonly prismGeometry = createSharedGeometry('prism');
   private readonly buckets = new Map<string, LayerAssetBucket>();
   private readonly coordToLocation = new Map<string, CubeLocation>();
   private readonly meshToBucketKey = new Map<THREE.Object3D, string>();
@@ -141,6 +159,29 @@ export class CubeMeshManager {
       bucket.mesh.material = isDimmed ? entry.dimmed : entry.normal;
       bucket.mesh.renderOrder = computeRenderOrder(isDimmed, asset.opacity);
     }
+  }
+
+  syncAssetGeometry(asset: CubeAsset): void {
+    const targetGeometry = this.geometryForShape(asset.shape);
+    for (const bucket of this.buckets.values()) {
+      if (bucket.assetId !== asset.id) {
+        continue;
+      }
+      if (bucket.mesh.geometry !== targetGeometry) {
+        bucket.mesh.geometry = targetGeometry;
+      }
+      for (let i = 0; i < bucket.coords.length; i += 1) {
+        const coord = parseCoordKey(bucket.coords[i]!);
+        this.tempMatrix.fromArray(computeCellTransformMatrix(coord, asset.rotation));
+        bucket.mesh.setMatrixAt(i, this.tempMatrix);
+      }
+      bucket.mesh.instanceMatrix.needsUpdate = true;
+      bucket.mesh.computeBoundingSphere();
+    }
+  }
+
+  private geometryForShape(shape: AssetShape): THREE.BufferGeometry {
+    return shape === 'prism' ? this.prismGeometry : this.cubeGeometry;
   }
 
   removeAssetBuckets(assetId: AssetId): void {
@@ -277,7 +318,7 @@ export class CubeMeshManager {
     }
 
     const instanceId = bucket.coords.length;
-    this.tempMatrix.makeTranslation(coord.x + 0.5, coord.y + 0.5, coord.z + 0.5);
+    this.tempMatrix.fromArray(computeCellTransformMatrix(coord, asset.rotation));
     bucket.mesh.setMatrixAt(instanceId, this.tempMatrix);
     bucket.coords.push(coordKey);
     bucket.mesh.count = bucket.coords.length;
@@ -321,7 +362,7 @@ export class CubeMeshManager {
   private createBucket(layerId: LayerId, asset: CubeAsset, capacity: number): LayerAssetBucket {
     const isDimmed = this.isLayerDimmed(layerId);
     const material = this.materialRegistry.getOrCreateMaterial(asset, isDimmed);
-    const mesh = new THREE.InstancedMesh(this.geometry, material, capacity);
+    const mesh = new THREE.InstancedMesh(this.geometryForShape(asset.shape), material, capacity);
     mesh.count = 0;
     mesh.frustumCulled = false;
     mesh.visible = this.layerVisibility.get(layerId) ?? true;
@@ -340,7 +381,11 @@ export class CubeMeshManager {
     const newCapacity = oldBucket.capacity * 2;
     const isDimmed = this.isLayerDimmed(oldBucket.layerId);
     const material = this.materialRegistry.getOrCreateMaterial(asset, isDimmed);
-    const newMesh = new THREE.InstancedMesh(this.geometry, material, newCapacity);
+    const newMesh = new THREE.InstancedMesh(
+      this.geometryForShape(asset.shape),
+      material,
+      newCapacity
+    );
     newMesh.count = oldBucket.coords.length;
     newMesh.frustumCulled = false;
     newMesh.visible = this.layerVisibility.get(oldBucket.layerId) ?? true;
@@ -366,6 +411,7 @@ export class CubeMeshManager {
 
   dispose(): void {
     this.clearAllCubes();
-    this.geometry.dispose();
+    this.cubeGeometry.dispose();
+    this.prismGeometry.dispose();
   }
 }

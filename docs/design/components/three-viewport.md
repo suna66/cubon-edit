@@ -1,7 +1,7 @@
 # コンポーネント設計: 3Dビューポート (Three.js Viewport)
 
 ## DES-COMP-004 Three.js WebGPU レンダラ・シーン・マテリアル同期 (ThreeViewport)
-Requirement IDs or labels: `FR-004`, `FR-005`, `FR-009`, `FR-010`, `FR-013`, `FR-014`, `NFR-001`, `NFR-003`, `R002:FR-001`, `R002:FR-003`, `R003:FR-001`, `R003:FR-002`, `R003:FR-004`, `R003:NFR-003`
+Requirement IDs or labels: `FR-004`, `FR-005`, `FR-009`, `FR-010`, `FR-013`, `FR-014`, `NFR-001`, `NFR-003`, `R002:FR-001`, `R002:FR-003`, `R003:FR-001`, `R003:FR-002`, `R003:FR-004`, `R003:NFR-003`, `R004:FR-002`, `R004:FR-003`, `R004:FR-004`, `R004:NFR-001`
 
 ### Responsibilities
 - Three.js スタンドアロンインスタンス（`three/webgpu` の `WebGPURenderer`、`PerspectiveCamera`、`Scene`、`OrbitControls` カスタマイズ）の非同期初期化とリサイズ追従（`React Three Fiber` は使用しない）。
@@ -19,6 +19,7 @@ export interface ThreeViewport {
   applyCubeDiff(diffs: readonly CubeDiff[], assetsMap: ReadonlyMap<AssetId, CubeAsset>): void;
   rebuildAllCubes(cubes: ReadonlyMap<CoordKey, AssetId>, assetsMap: ReadonlyMap<AssetId, CubeAsset>): void;
   syncAssetMaterial(asset: CubeAsset): void;
+  syncAssetGeometry(asset: CubeAsset): void; // swaps bucket geometry ('cube'|'prism') and recomputes rotated instance matrices (R004:FR-002, FR-003)
   removeAssetMesh(assetId: AssetId): void;
   setActiveTool(tool: ToolType): void;
   captureThumbnail(size?: number): Promise<Blob | null>; // default 64x64 PNG for OPFS project list (R002:FR-001, FR-003)
@@ -36,16 +37,26 @@ export interface ThreeViewport {
      - `RIGHT`: `THREE.MOUSE.PAN`
      - `LEFT`: 無効（`Alt` キー押下中のみ一時的に `THREE.MOUSE.ROTATE` を有効化してトラックパッド利用者を支援し、通常左ドラッグは `controls.enabled = false` にしてツール専用とする）。
    - `enableDamping = true`（滑らかな回転・減速）、`minDistance = 2`、`maxDistance = max(maxSize) * 4.5` 程度に設定し、プロジェクト変更時はカメラ注視点を `(maxX/2, maxY/2, maxZ/2)` へ初期化する。
-3. **レイヤー×アセット別 `InstancedMesh` 管理とマテリアル2バリアント共有 (`FR-009`, `R003:FR-002`, `ADR-0005`)**:
+3. **共有ジオメトリファクトリ・回転行列・レイヤー×アセット別 `InstancedMesh` 管理 (`FR-009`, `R003:FR-002`, `R004:FR-002`, `R004:FR-003`, `ADR-0005`, `ADR-0006`)**:
+   - **共有ジオメトリファクトリ (`geometry-factory.ts`)**: `CubeMeshManager` と `GlbExporter` の双方で同一の基準ジオメトリと回転行列を共用する。
+     - `cube`: 1辺 `1.0` の `BoxGeometry(1, 1, 1)`（中心 `(0, 0, 0)`、`[-0.5, +0.5]^3`）。
+     - `prism`（三角柱 L3 詳細仕様）: 回転 `(0, 0, 0)` 時に `[-0.5, +0.5]^3` 内へ収まり、上下面（`Y = +0.5`, `Y = -0.5`）が頂点 `(-0.5, -0.5)`, `(+0.5, -0.5)`, `(-0.5, +0.5)`（XZ 平面）の直角二等辺三角形（辺比 `1 : 1 : √2`）、高さ方向が Y 軸（`1 unit`）となる 5 面を面独立（フラット法線・計 18 頂点・8 三角形・右手系外向きワインディング）で生成する：
+       - 上面 (`Y = +0.5`, 法線 `(0, +1, 0)`): 1 三角形、UV は正方形 `[0,1]^2` の半分（`(0,1), (0,0), (1,1)` 等、辺比を保つ無歪み割り当て）。
+       - 下面 (`Y = -0.5`, 法線 `(0, -1, 0)`): 1 三角形、同様に正方形 `[0,1]^2` の半分 UV。
+       - 背面 (`Z = -0.5`, `1×1` 矩形, 法線 `(0, 0, -1)`): 2 三角形、UV `[0,1]×[0,1]`。
+       - 左面 (`X = -0.5`, `1×1` 矩形, 法線 `(-1, 0, 0)`): 2 三角形、UV `[0,1]×[0,1]`。
+       - 斜面（`(+0.5, y, -0.5)`〜`(-0.5, y, +0.5)`, `√2×1` 矩形, 法線 `(+1/√2, 0, +1/√2)`): 2 三角形、UV `[0,1]×[0,1]`。
+     - **回転行列合成 (`composeCellMatrix(coord, rotation)`)**: セル中心 `(coord.x + 0.5, coord.y + 0.5, coord.z + 0.5)` への平行移動と、`THREE.Euler(degToRad(rotation.x), degToRad(rotation.y), degToRad(rotation.z), 'XYZ')` による中心 `(0, 0, 0)` まわりの回転を合成した `THREE.Matrix4` を生成する（`cube` / `prism` 共通）。
    - `MaterialRegistry` は各 `CubeAsset` につき **通常バリアント**（`opacity = asset.opacity / 100`）と **非アクティブ透過バリアント**（`effectiveOpacity = (asset.opacity / 100) * 0.4`, `transparent: true`, `depthWrite: false`）の2つの `MeshStandardMaterial` を共有保持し、元の `CubeAsset.opacity` 本体は変更しない。
-   - `CubeMeshManager` は `${layerId}:${assetId}` をキーとして `THREE.InstancedMesh`（共有 `BoxGeometry(1, 1, 1)`）を管理し、`layer.visible === false` のレイヤーに属するバケットは `mesh.visible = false` とする。
+   - `CubeMeshManager` は `${layerId}|${assetId}` をキーとして `THREE.InstancedMesh`（共有 `cubeGeometry` または `prismGeometry`）を管理し、`layer.visible === false` のレイヤーに属するバケットは `mesh.visible = false` とする。
+   - **`syncAssetGeometry(asset)`**: アセットの `shape` 変更時は全レイヤーの該当バケットの `mesh.geometry` を対応する共有ジオメトリへ差し替え、`rotation` 変更時は当該バケット内の全配置セルのインスタンス行列を `composeCellMatrix(coord, asset.rotation)` で再計算して `instanceMatrix.needsUpdate = true` および `computeBoundingSphere()` を更新する（レイキャスト境界も整合させる）。
    - **アクティブ切替・透過プレビュー一時OFF (`dimInactiveLayers`)**:
      - `isDimmed = dimInactiveLayers && layerId !== activeLayerId` に応じて、対象レイヤーの各 `InstancedMesh` に通常/透過マテリアルバリアントを割り当てる。
      - **描画順 (`renderOrder`) と Z ファイティング緩和**:
        - アクティブレイヤー不透明: `renderOrder = 0`（`depthWrite: true`）
        - アクティブレイヤー半透明: `renderOrder = 2`（`depthWrite: false`）
        - 非アクティブ透過レイヤー: `renderOrder = 1`（`depthWrite: false`）
-       これにより同一座標 `(x, y, z)` に複数レイヤーが重畳しても、アクティブレイヤーが常に視認優先される。
+       これにより同一座標 `(x, y, z)` に複数レイヤーの立方体・三角柱が重畳しても、アクティブレイヤーが常に視認優先される。
    - **座標とインスタンスの双方向マッピング**:
      - `coords: CoordKey[]` と `coordToLocation: Map<string, { layerId: LayerId; assetId: AssetId; instanceId: number }>`（キー `${layerId}|${coordKey}`）を維持する。
      - キューブ削除時は `InstancedMesh` の最終インスタンスを空きスロットへスワップ移動して `count--` する swap-remove（計算量 `O(1)`）を行い、全再構築を避ける。

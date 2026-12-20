@@ -1,12 +1,12 @@
 # コンポーネント設計: エディタコア (Editor Core)
 
 ## DES-COMP-001 プロジェクト・アセット・履歴管理 (EditorStore & TextureAssetManager)
-Requirement IDs or labels: `FR-001`, `FR-007`, `FR-008`, `FR-009`, `FR-015`, `FR-016`, `NFR-002`, `R002:FR-001`, `R002:FR-002`, `R002:FR-007`, `R002:FR-010`, `R002:NFR-004`, `R003:FR-001`, `R003:FR-003`, `R003:FR-006`
+Requirement IDs or labels: `FR-001`, `FR-007`, `FR-008`, `FR-009`, `FR-015`, `FR-016`, `NFR-002`, `R002:FR-001`, `R002:FR-002`, `R002:FR-007`, `R002:FR-010`, `R002:NFR-004`, `R003:FR-001`, `R003:FR-003`, `R003:FR-006`, `R004:FR-001`, `R004:FR-002`, `R004:FR-003`, `R004:FR-004`, `R004:NFR-003`
 
 ### Responsibilities
 - `ProjectData` の生成・ロード・リセット、メタデータ（`id`, `name`, `updatedAt`）および未保存変更状態（`isDirty`）の管理、起動時のデフォルトプロジェクト（`16×16×16`、プロジェクト名 `"Untitled"`、初期アセット1件、初期レイヤー `Layer 1` 1件）の初期化。
 - レイヤー管理（`addLayer`, `selectLayer`, `renameLayer`, `toggleLayerVisibility`, `reorderLayer`, `deleteLayer`、最後の1件保護、`dimInactiveLayers` 切替）と Undo/Redo 連携（`R003:FR-001`, `R003:FR-003`, `R003:FR-006`）。
-- `CubeAsset` の追加・削除・プロパティ更新、および使用中アセット数（全レイヤー `layerCubes` 内の参照件数）の算出。
+- `CubeAsset` の追加・**複製 (`duplicateAsset`)**・削除・プロパティ更新（`name`, `color`, `opacity`, `texture`, `keys`, `shape`, `rotation`）、および使用中アセット数（全レイヤー `layerCubes` 内の参照件数）の算出。
 - `TextureAssetManager` によるローカル画像ファイル／Blob の検証（PNG/JPEG/WebP, <= 5MB, デコード確認）、元バイナリ保持（OPFS/JSON 出力用）、および `ObjectURL` 参照カウント管理。
 - `EditorCommand` の実行・Undo・Redo（上限50件）および購読者への変更通知（差分通知と全再構築通知）。
 
@@ -56,8 +56,12 @@ export interface EditorStore {
   setDimInactiveLayers(dim: boolean): void; // preview toggle: false shows all visible layers at 100% asset opacity
 
   addAsset(): AssetId;
+  duplicateAsset(assetId: AssetId): AssetId | null; // clones properties + texture refcount, inserts right below source, auto-selects (R004:FR-001)
   selectAsset(assetId: AssetId): void;
-  updateAsset(assetId: AssetId, patch: Partial<Pick<CubeAsset, 'name' | 'color' | 'opacity' | 'texture' | 'keys'>>): void;
+  updateAsset(
+    assetId: AssetId,
+    patch: Partial<Pick<CubeAsset, 'name' | 'color' | 'opacity' | 'texture' | 'keys' | 'shape' | 'rotation'>>
+  ): void;
   countCubesUsingAsset(assetId: AssetId): number;
   deleteAsset(assetId: AssetId): void; // removes asset and all placed cubes referencing it as one Undoable command
 
@@ -73,13 +77,20 @@ export interface EditorStore {
   - `createNewProject(size, name)`: `x, y, z` 各値に対し `Number.isInteger(v) && v >= 1 && v <= 64` を検証する。1つでも不合格なら状態を変更せずフィールド別エラーを返す。成功時は既存プロジェクトのテクスチャ参照および履歴をすべて `dispose()` し、新空間＋デフォルトアセット1件を生成する（`meta.id = null`, `meta.name = name?.trim() || 'Untitled'`, `isDirty = false`）。
   - `loadProject(input, options)`: 既存のテクスチャ参照・Undo/Redo 履歴をすべて `dispose()` したうえで、`input` の `meta`・`maxSize`・`assets`・`cubes` をロードし全再構築イベントを発火する（`options.markDirty` が未指定なら `isDirty = false`）。
   - `isDirty` 管理: コマンド実行・Undo・Redo ごとに現在リビジョン（`currentRevision`）を追跡し、保存時点リビジョン（`savedRevision`）との不一致で `isDirty` を判定する（Undo で保存時点に戻れば `isDirty = false`）。`markSaved(...)` 時に `savedRevision = currentRevision` とする。現在開いているプロジェクトが OPFS から削除された場合は `markDetachedFromStorage()` で `meta.id = null`, `savedRevision = null`（`isDirty = true`）とする。
+- **アセット複製処理 (`R004:FR-001`, `R004:NFR-003`)**:
+  - `duplicateAsset(sourceId)` は対象アセットが存在しない場合 `null` を返す。
+  - 元アセットの `color`, `opacity`, `texture`, `keys`（`{ ...keys }` コピー）, `shape`, `rotation`（`{ ...rotation }` コピー）を引き継ぐ新 `CubeAsset` を新 ID で生成する。
+  - 複製名は既存アセット名と重複しない `<元名> Copy`（重複時は `<元名> Copy 2`, `<元名> Copy 3`...）を自動生成する。
+  - `DuplicateAssetCommand` として履歴に積み、元アセットの直下インデックス（`sourceIndex + 1`）へ挿入し、`selectedAssetId` を新アセット ID へ切り替える（マップ上の配置オブジェクトは複製しない）。
+  - 元アセットに `texture` がある場合、コマンド生成／`execute` 時に `TextureAssetManager.retain(texture.id)` を行い、Undo で破棄・履歴 50 件超過で `dispose()` される際に参照カウントを対称に `release(texture.id)` する（元アセットを削除しても複製側のテクスチャは維持される）。
 - **アセット削除処理**:
   - 呼び出し前（UI側 `DES-COMP-005`）で `countCubesUsingAsset(id) > 0` を判定し、1件以上ある場合は確認ダイアログを表示する。
   - `deleteAsset(id)` 実行時は `DeleteAssetCommand` を積み、該当 `CubeAsset` とそれを使用していた全 `CoordKey -> AssetId` のスナップショットを保持する。Undo実行時にアセットと配置キューブを両方復元できる。
   - 削除したアセットが `selectedAssetId` だった場合、残りアセットがあれば先頭（または隣接インデックス）を選択し、0件なら `null` とする。
 - **Undo / Redo**:
-  - `BatchCubeChangeCommand`（`layerId` を保持し Brushドラッグ、Bucket、Eraserドラッグを記録）、`UpdateAssetCommand`（`name` / `color` / `opacity` / `texture` / `keys`）、`AddAssetCommand`、`DeleteAssetCommand`（全レイヤーの所属キューブ削除スナップショットを保持）、ならびにレイヤー操作コマンド（`AddLayerCommand`, `DeleteLayerCommand`, `RenameLayerCommand`, `ReorderLayerCommand`, `ToggleLayerVisibilityCommand`）を対象とする（`R003:FR-006`）。
-  - `keys`（`key0`〜`key5`）は最大 `128` 文字へ正規化し、`before.keys` と `after.keys` の全6キーが値として一致する場合は不要なコマンドを積まない。またスナップショット・コマンド双方で `{ ...keys }` によるシャローコピーを保持する。
+  - `BatchCubeChangeCommand`（`layerId` を保持し Brushドラッグ、Bucket、Eraserドラッグを記録）、`UpdateAssetCommand`（`name` / `color` / `opacity` / `texture` / `keys` / `shape` / `rotation`）、`AddAssetCommand`、`DuplicateAssetCommand`、`DeleteAssetCommand`（全レイヤーの所属キューブ削除スナップショットを保持）、ならびにレイヤー操作コマンド（`AddLayerCommand`, `DeleteLayerCommand`, `RenameLayerCommand`, `ReorderLayerCommand`, `ToggleLayerVisibilityCommand`）を対象とする（`R003:FR-006`, `R004:FR-001`, `R004:FR-002`, `R004:FR-003`）。
+  - `UpdateAssetCommand` で `shape` または `rotation` が変化した場合は `CommandDiff.geometryChangedAssetIds`（または `materialChangedAssetIds` と別枠のジオメトリ更新リスト）を返し、3D ビューポートが該当アセットのバケット形状・インスタンス回転行列を即時再同期できるようにする。
+  - `keys`（`key0`〜`key5`）は最大 `128` 文字へ正規化し、`before` と `after` の全フィールドが値として一致する場合は不要なコマンドを積まない。またスナップショット・コマンド双方で `{ ...keys }` および `{ ...rotation }` によるシャローコピーを保持する。
 
 ### Errors and edge cases
 - `selectedAssetId === null` の状態（全アセット削除直後）で描画コマンドが呼ばれた場合は、何も実行せず無視する。

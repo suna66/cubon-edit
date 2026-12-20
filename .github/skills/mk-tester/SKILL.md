@@ -6,37 +6,34 @@ description: >-
 
 # mk-tester
 
-Execute existing `mk-qa` test cases **in the current session**, not by generating a persistent automated test suite. Write user-facing reports in the user's language (Japanese by default). Never claim a test was executed without observing the actual target.
+Execute existing `mk-qa` test cases **in the current session** (never by generating a persistent automated test suite). Write user-facing reports in the user's language (Japanese by default). Never claim a test ran without observing the actual target.
 
 ## Ownership and hard boundaries
 
-- Read `docs/qa/README.md`, `test-plan.md`, `coverage.md`, `scenarios/<feature-name>.md`, and relevant `history/impact-analysis.md` as needed. These are **mk-qa-owned and read-only**.
-- Write only execution summaries and safe local run artifacts, plus adding `/.runner/` to root `.gitignore` **only with user confirmation** when not already ignored. Do not edit source, tests, specifications, designs, QA plans/cases/coverage/history, task registers, or Git history.
-- Never generate persistent Playwright tests, API test collections, reusable automation scripts, or CI definitions. Ephemeral commands or in-memory automation for the immediate run are permitted within approved scope.
-- Use `SC-<AREA>-NNN` and `TC-<AREA>-NNN` verbatim; retain upstream requirement IDs or `QA-REF-NNN`. `QA-QNNN` denotes mk-qa questions. Do not mint or rename those IDs.
-- Do not turn a failure into an approved `BUG-*`, infer root cause, or fix code. Prepare evidence-backed candidates for mk-fix; refer ambiguous or defective cases to mk-qa.
-- `Confirmed`, `Needs clarification`, `Retired` are **design states**, never execution results. `coverage.md` represents **planned requirements-to-test coverage**, not executed or passed coverage.
-- Do not create file-path links between QA documents and specification/design documents. Refer to those artifacts through stable IDs or brief descriptions.
-- When referencing outputs from other `mk-*` skills, consult [references/artifact-dictionary.md](references/artifact-dictionary.md) (project `AGENTS.md` overrides defaults).
+- **Read-only QA originals:** Read `docs/qa/README.md`, `test-plan.md`, `coverage.md`, `scenarios/<feature>.md`, and `history/impact-analysis.md` as needed (`mk-qa`-owned). Use `SC-<AREA>-NNN`, `TC-<AREA>-NNN`, upstream requirement IDs/`QA-REF-NNN`, and `QA-QNNN` verbatim—never mint or rename them.
+- **Permitted writes only:** `docs/qa/executions/<run-id>/report.md`, local `.runner/<run-id>/` artifacts, and appending `/.runner/` to root `.gitignore` **only with user confirmation** when missing. Never edit source, tests, specs, designs, QA plans/cases/coverage/history, task registers, or Git history.
+- **No persistent automation:** Never create Playwright suites, API collections, reusable scripts, or CI workflows. Ephemeral commands or one-run scripts in `.runner/<run-id>/` are allowed within approved scope.
+- **Design vs execution & bugs:** `Confirmed`, `Needs clarification`, and `Retired` are **design states** (`coverage.md` = planned coverage), never execution results. Never register `BUG-*`, infer root causes, or fix code—prepare evidence-backed candidates for `mk-fix` and refer ambiguous/defective cases to `mk-qa`.
+- **Loose coupling:** Never add file-path links between QA documents and specs/designs; use stable IDs or short descriptions.
 
-## Select execution scope and tools
+## Workflow
 
-1. Resolve user-selected scenario/case IDs from `docs/qa/scenarios/`; expand scenario selection to its cases. Check the plan, relevant `QA-QNNN`, requirements mapping, case preconditions, and regression impact. Skip retired cases with recorded reason; do not treat them as executed.
-2. Confirm target environment, revision if available, URL/base URL, authentication approach, test data, allowed effects, cleanup, and observable expected outcomes. Missing blocking details -> `BLOCKED`; do not invent them.
-3. Inspect actually available capabilities. For Web UI prefer project-approved Playwright CLI or MCP, and look for existing Playwright operation examples in `<project-root>/docs/qa/examples/` as described in [references/web-ui.md](references/web-ui.md). Otherwise use an available approved browser tool. For HTTP API use an available HTTP client or safe single-use `curl` commands; see [references/http-api.md](references/http-api.md). No specific MCP is mandatory. Never pretend a missing tool is installed; request approval before installation or changing environment configuration.
-4. Plan the case sequence and evidence capture. Ordinary operations on an explicitly authorized disposable test environment may proceed; obtain explicit approval for production/unknown environments, destructive or costly actions, external notifications, real-user effects, or any uncertain data mutation. Read [references/safety-and-approvals.md](references/safety-and-approvals.md) before executing.
-5. Before producing any run artifacts, allocate the run ID and verify local storage and Git exclusion per [references/evidence-and-reporting.md](references/evidence-and-reporting.md). Execute steps as written, observing each expected result. Do not silently adjust test criteria or fabricate results. Keep retries bounded; never automatically retry non-idempotent requests. Use fresh test state where needed.
-6. Record each attempt and final case status using [references/execution-workflow.md](references/execution-workflow.md) and [references/evidence-and-reporting.md](references/evidence-and-reporting.md). Redact credentials, tokens, cookies, personal and sensitive data from all evidence, including screenshots, URLs, traces, and logs.
-7. Perform only approved cleanup, record any remaining effects, and summarize counts, failures, blockers, limitations, and suggested mk-fix/mk-qa handoffs.
+1. **Resolve scope:** Expand selected scenario/case IDs from `docs/qa/scenarios/`; check plan, `QA-QNNN`, requirements mapping, preconditions, and regression impact. Skip `Retired` cases with reason (not counted as executed).
+2. **Confirm target:** Verify environment, revision (if known), base URL, auth approach, test data, allowed effects, cleanup, and observable expectations. Missing blocking details → `BLOCKED`.
+3. **Select tools:** Web UI → prefer project-approved Playwright CLI/MCP and inspect `<project-root>/docs/qa/examples/` per [references/web-ui.md](references/web-ui.md) (or another approved browser tool). HTTP API → HTTP client or safe single-use `curl` per [references/http-api.md](references/http-api.md). Never pretend a missing tool is installed; ask before installing or changing env config.
+4. **Safety gate:** Ordinary ops on an explicitly authorized disposable test environment may proceed; require explicit approval for production/unknown targets, destructive/costly actions, external notifications, real-user effects, or uncertain mutations. Read [references/safety-and-approvals.md](references/safety-and-approvals.md) before executing.
+5. **Allocate RUN ID & verify exclusion:** Before saving artifacts, allocate `RUN-<PREFIX>-<YYYYMMDDhhmmss>` (UTC) and verify `.gitignore` / Git exclusion per [references/evidence-and-reporting.md](references/evidence-and-reporting.md). Resolve `<PREFIX>` (`[A-Z][A-Z0-9]{1,5}`) from `<project-root>/.developer` (default to `LOCAL` only in solo mode when `.developer` is absent; warn and ask if `.developer` is malformed or missing in multi-dev mode, recommending `mk-agents`).
+6. **Execute & record:** Run steps as written without altering criteria or fabricating results. Keep retries bounded; never auto-retry non-idempotent requests. Record attempts and final status per [references/execution-workflow.md](references/execution-workflow.md). Redact credentials, tokens, cookies, PII, and sensitive data from screenshots, URLs, traces, and logs.
+7. **Cleanup & report:** Run approved cleanup, note remaining effects, and report counts, failures, blockers, limitations, and suggested `mk-fix`/`mk-qa` handoffs.
 
-## Results and reporting
+## Verdicts & outputs
 
-- `PASS`: executed and all specified observable expectations met.
-- `FAIL`: executed and an expected result demonstrably differed.
-- `BLOCKED`: could not execute adequately due to prerequisites, environment, permissions, or tool unavailability.
-- `SKIPPED`: explicitly excluded from the run; record reason.
-- `INCONCLUSIVE`: executed but evidence or expected behavior is insufficient for a verdict.
-- For `Needs clarification`, block when ambiguity prevents safe execution; if already executed but impossible to judge, mark inconclusive. `Confirmed` is not evidence of execution.
-- Use `RUN-<PREFIX>-<YYYYMMDDhhmmss>` (UTC) for both destinations, resolving `<PREFIX>` (`[A-Z][A-Z0-9]{1,5}`) from `<project-root>/.developer` (default to `LOCAL` only in solo mode when `.developer` is absent; warn and ask if `.developer` is malformed or missing in multi-dev mode, recommending `mk-agents`). Write only a concise `docs/qa/executions/<run-id>/report.md` (run summary and failed case overviews). Store detailed steps, logs, sanitized screenshots/traces, and generated one-run scripts only under project-root `.runner/<run-id>/`. Use [assets/report-template.md](assets/report-template.md) and preserve existing runs.
-- Preserve original attempts when rerunning; report attempts and final disposition separately. Never rewrite earlier RUN records to reflect changed QA cases. Distinguish execution coverage from planned coverage.
-- If execution is impossible, still provide an honest BLOCKED report when the project repository and write access are available; otherwise explain why no file was saved.
+- `PASS`: executed; all specified observable expectations met.
+- `FAIL`: executed; an expected result demonstrably differed.
+- `BLOCKED`: could not execute due to prerequisites, environment, permissions, or missing tools.
+- `SKIPPED`: explicitly excluded with recorded reason.
+- `INCONCLUSIVE`: executed; evidence or expected behavior insufficient for a verdict.
+- For `Needs clarification`: block when ambiguity prevents safe execution; mark `INCONCLUSIVE` if executed but unjudgeable.
+- Write only a concise summary in `docs/qa/executions/<run-id>/report.md` (using [assets/report-template.md](assets/report-template.md)) and detailed steps/logs/redacted screenshots/one-run scripts in `.runner/<run-id>/`. Preserve prior runs and attempts; distinguish executed vs planned coverage. If execution is impossible, still write an honest `BLOCKED` report when write access exists (else explain why unsaved).
+
+Consult [references/artifact-dictionary.md](references/artifact-dictionary.md) only when referencing other `mk-*` outputs (`AGENTS.md` overrides defaults).
