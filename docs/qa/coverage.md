@@ -35,7 +35,7 @@
 | R002:FR-002 | OPFS ロード復元・履歴クリア・グリッド初期リセット | Positive, State transition | `TC-IO-001`, `TC-IO-002` | Designed | なし |
 | R002:FR-003 | `Home` プロジェクト一覧ダイアログ（一覧・新規・Import・削除） | Positive, Boundary | `TC-PROJ-002`, `TC-IO-001`, `TC-IO-002`, `TC-IO-003`, `TC-IO-005` | Designed | なし |
 | R002:FR-004 | 確認付きプロジェクト完全削除（OPFS 関連データ含む） | Positive, State transition | `TC-IO-003` | Designed | なし |
-| R002:FR-005 | JSON Export（`schemaVersion: 1`・サイズ・配置・全プロパティ） | Positive | `TC-IO-006`, `TC-IO-007` | Designed | なし |
+| R002:FR-005 | JSON Export（`schemaVersion: 2` 拡張済み・サイズ・レイヤー・配置・全プロパティ） | Positive | `TC-IO-006`, `TC-IO-007`, `TC-IO-016` | Designed | なし |
 | R002:FR-006 | JSON Export テクスチャ Base64 埋め込み ON / OFF 選択 | Positive, Alternate | `TC-IO-006`, `TC-IO-007` | Designed | なし |
 | R002:FR-007 | `Home` からの JSON Import（新プロジェクト作成・未埋め込み警告・不正時全面中止） | Positive, Alternate, Negative, Security | `TC-IO-006`, `TC-IO-007`, `TC-IO-008`, `TC-IO-009`, `TC-IO-010` | Designed | なし |
 | R002:FR-008 | glb Export（1unit・Y-up・アセット単位結合・`BLEND`・`extras`・空マップ不可） | Positive, Negative, Boundary | `TC-IO-011`, `TC-IO-012` | Designed | なし |
@@ -51,3 +51,41 @@
 | Requirement / Issue ID | Summary | Risk / angle | Case IDs | Design coverage | Gap / reason |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | BUG-001 | HiDPI 環境での初期中央表示ズレ・レイキャストズレ・`AxisGizmo` 見切れ回帰防止 | Regression, HiDPI | `TC-PROJ-001`, `TC-PROJ-006` | Designed | なし（実ブラウザ HiDPI 環境での実行が必要） |
+
+## レイヤー機能要件（`R003:FR-001`〜`FR-007`, `R003:NFR-001`〜`NFR-003`）
+
+| Requirement ID | Requirement summary | Risk / angle | Case IDs | Design coverage | Gap / reason |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| R003:FR-001 | 複数レイヤー保持・独立配置マップ・同座標重ね描き・初期 `Layer 1` | Positive, State transition | `TC-LAYER-001`, `TC-LAYER-007` | Designed | なし |
+| R003:FR-002 | 非アクティブ表示レイヤーの透明度60%（不透明度40%乗算）表示 | Positive, Visual | `TC-LAYER-005` | Designed | なし（実ブラウザでの目視確認が望ましい） |
+| R003:FR-003 | 右側パネル `Properties`/`Layers` タブ・レイヤー CRUD・最後の1件保護 | Positive, Boundary, Negative | `TC-PROJ-004`, `TC-LAYER-001`, `TC-LAYER-002`, `TC-LAYER-003`, `TC-LAYER-004` | Designed | なし |
+| R003:FR-004 | ツール別レイヤー作用（Brush/Bucket/Eraser=アクティブ限定、Pick=全表示レイヤー、非表示編集拒否） | Positive, Negative | `TC-LAYER-007`, `TC-LAYER-008` | Designed | なし |
+| R003:FR-005 | OPFS / JSON `schemaVersion: 2`・`v1` 自動変換・GLB 非表示除外＆元不透明度出力 | Positive, Compatibility | `TC-IO-006`, `TC-IO-016`, `TC-IO-017`, `TC-IO-019` | Designed | なし |
+| R003:FR-006 | レイヤー操作 Undo/Redo・透過プレビュー一時OFFトグル | Positive, State transition | `TC-LAYER-002`, `TC-LAYER-003`, `TC-LAYER-006` | Designed | なし |
+| R003:FR-007 | 既存ヘッダ `Layer` → `Slice` 改称（`Slice: 0 / N`, `Decrease/Increase Slice`） | Positive | `TC-PROJ-002`, `TC-PROJ-010`, `TC-TOOL-001`, `TC-TOOL-002` | Designed | なし |
+| R003:NFR-001 | レイヤー上限なし・`64×64×64` 複数レイヤー操作性能 | Nonfunctional | `TC-LAYER-009` | Designed | なし（計測は実ブラウザ実行時に実施） |
+| R003:NFR-002 | `v1` 後方互換・不正レイヤーID/重複座標 JSON 拒否 | Compatibility, Security | `TC-IO-017`, `TC-IO-018` | Designed | なし |
+| R003:NFR-003 | WebGPU / WebGL2 透過描画整合・同座標重畳時の Z-fighting 抑止 | Nonfunctional, Visual | `TC-LAYER-009` | Designed | なし（実ブラウザ実行が必要） |
+
+## アセット複製・三角柱・回転要件（`R004:FR-001`〜`FR-006`, `R004:NFR-001`〜`NFR-004`）
+
+| Requirement ID | Requirement summary | Risk / angle | Case IDs | Design coverage | Gap / reason |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| R004:FR-001 | アセット複製（直下挿入・`Copy`/`Copy N` 連番・自動選択・配置数不変・Undo/Redo） | Positive, Boundary, State transition | `TC-ASSET-012`, `TC-ASSET-013` | Designed | なし |
+| R004:FR-002 | 三角柱形状（`1:1:√2` 底面・高さ `1`・5面フラット法線・UV）と `Shape` セレクタ切替 | Positive, Boundary | `TC-ASSET-014` | Designed | なし |
+| R004:FR-003 | アセット X/Y/Z 90度単位回転（`0°/90°/180°/270°`、`Cube`/`Prism` 共通、中心 `(0,0,0)`、オイラー `XYZ`） | Positive, Boundary | `TC-ASSET-015`, `TC-TOOL-003` | Designed | なし |
+| R004:FR-004 | 複製アセット・回転付き三角柱と既存ツール・レイヤー透過の統合 | Positive, Integration | `TC-ASSET-016` | Designed | なし |
+| R004:FR-005 | OPFS / JSON v2 `shape`/`rotation` 後方互換・不正値拒否・GLB 三角柱/回転出力 | Positive, Compatibility, Negative | `TC-IO-006`, `TC-IO-016`, `TC-IO-017`, `TC-IO-018`, `TC-IO-019` | Designed | なし |
+| R004:FR-006 | 左側 `Cube Assets` パネルでの三角柱アセット三角形スウォッチ識別 | Positive, Visual | `TC-ASSET-014` | Designed | なし |
+| R004:NFR-001 | `64×64×64` での三角柱/回転インスタンス描画・透過互換 | Nonfunctional | `TC-ASSET-016`, `TC-LAYER-009` | Designed | なし |
+| R004:NFR-002 | 旧 v1 / 旧 v2 後方互換および不正 `shape`/`rotation` JSON 全面拒否 | Compatibility, Security | `TC-IO-017`, `TC-IO-018` | Designed | なし |
+| R004:NFR-003 | 複製・削除・Undo/Redo・履歴超過時のテクスチャ参照カウント安全性 | Memory, State transition | `TC-ASSET-013` | Designed | なし |
+| R004:NFR-004 | 追加 UI ラベルの英語表記統一 | Positive | `TC-PROJ-010` | Designed | なし |
+
+## 実装先行 UI 調整項目（仕様・設計書未反映: `QA-REF-001`〜`003`）
+
+| Ref ID | Summary | Risk / angle | Case IDs | Design coverage | Gap / reason |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| QA-REF-001 | `react-icons`（Lucide）によるツール・アセット・レイヤー操作ボタンのアイコン化（`aria-label`/`title` 付き） | Visual, Accessibility | `TC-PROJ-011` | Partial | `QA-Q004`: 実装先行変更のため仕様・設計書への正式反映待ち |
+| QA-REF-002 | ヘッダ `Slice` 表示枠の不要な白枠線除去（`border-0`） | Visual, Regression | `TC-PROJ-011` | Partial | `QA-Q004`: 軽微なUI修正だが設計書未記載のため確認待ち |
+| QA-REF-003 | 3D ビューポート左下の操作説明テキスト（`controlsHint`）非表示化 | Visual | `TC-PROJ-011` | Partial | `QA-Q005`: 実装先行で削除されたため正式仕様化の確認待ち |

@@ -15,7 +15,7 @@
 - Test data:
   - プロジェクト名: `CastleStage`、サイズ `20 × 12 × 20`
   - アセット: 色 `#cc4422`、不透明度 `80%`、PNG テクスチャ付き、`key0="spawn"`, `key5="boss"`
-  - 配置キューブ: 3個以上、グリッド面を `XY` Layer `3` に変更した状態
+  - 配置キューブ: 3個以上、グリッド面を `XY` `Slice: 3` に変更した状態
 - Steps:
   1. 上記プロジェクト・アセット・キューブを作成し、ヘッダの `Save` ボタンをクリックする。
   2. 初回保存ダイアログに `CastleStage` を入力して保存を確定する。
@@ -25,7 +25,7 @@
   1. 保存完了通知が表示され、ブラウザタイトルが `cubon - CastleStage` になり、未保存インジケータが消える。
   2. `Home` ダイアログ一覧に `CastleStage`、`20 × 12 × 20`、最終更新日時、および `64 × 64` の3Dプレビューサムネイルが表示される。
   3. ロード後、サイズ・全キューブ配置・色/不透明度/テクスチャ/`key0`〜`key5` が完全に一致して復元される。
-  4. ロード直後は Undo/Redo が無効化され、グリッド状態が初期状態（`XZ` 面・Layer `0`）へリセットされる。
+  4. ロード直後は Undo/Redo が無効化され、グリッド状態が初期状態（`XZ` 面・`Slice: 0`）へリセットされる。
 
 ### TC-IO-002: 保存済みプロジェクトの上書き保存と同名プロジェクト許容（UUID 識別）
 - Design status: Confirmed
@@ -41,6 +41,20 @@
 - Expected results:
   1. 既存プロジェクトの上書き保存では名前入力ダイアログが再表示されず、同一 UUID へ即時上書きされる。
   2. 新規プロジェクトを同名 `CastleStage` で保存した場合、別 UUID として一覧に2件共存し、それぞれ独立してロードできる。
+
+### TC-IO-016: 複数レイヤー・同座標重複・`shape`/`rotation` を含む OPFS セーブ/ロードおよび JSON v2 往復
+- Design status: Confirmed
+- Angle: Positive (`R003:FR-005`, `R004:FR-005`, `R003:AC-008`, `R004:AC-006`)
+- Preconditions:
+  - 2レイヤー（`Layer 1` 表示中、`Props` 非表示）に同一座標 `(1, 0, 1)` への重複配置があり、`shape: "prism"`, `rotation: { x: 90, y: 180, z: 270 }` のアセットと `shape: "cube"`, `rotation: { x: 0, y: 90, z: 0 }` のアセットを含むプロジェクトが開かれていること。
+- Test data:
+  - 上記複数レイヤー＋形状/回転付きプロジェクト
+- Steps:
+  1. OPFS へ `Save` し、ページ再読み込み後に `Home` からロードする。
+  2. `Export` → `Export JSON...` で書き出し、JSON 内容を確認のうえ `Home` → `Import` で再読込する。
+- Expected results:
+  1. OPFS / JSON ともに `schemaVersion: 2` で出力され、`layers`（順序・名前・`visible`）、各アセットの `shape` / `rotation`、および `layerId` 付き `cubes`（異レイヤー同座標含む）が保持される。
+  2. ロードおよび Import の双方でレイヤー構成・表示状態・重複配置・形状・回転が欠落なく一致して復元される。
 
 ---
 
@@ -112,18 +126,18 @@
 
 ---
 
-## SC-IO-004: JSON フォーマットのエクスポートとインポート検証
-- Requirement: `R002:FR-005`, `R002:FR-006`, `R002:FR-007`, `R002:NFR-003`, `R002:NFR-004`, `R002:AC-005`〜`AC-009`
-- Purpose: テクスチャ Base64 埋め込み ON/OFF の JSON 出力、新プロジェクトとしてのインポート、未埋め込み時の単色復元＋警告、および不正 JSON 全面中止を確認する
+## SC-IO-004: JSON フォーマットのエクスポートとインポート検証（`schemaVersion: 2`・`v1` 自動変換含む）
+- Requirement: `R002:FR-005`, `R002:FR-006`, `R002:FR-007`, `R002:NFR-003`, `R002:NFR-004`, `R003:FR-005`, `R003:NFR-002`, `R004:FR-005`, `R004:NFR-002`, `R002:AC-005`〜`AC-009`, `R003:AC-008`, `R004:AC-006`, `R004:AC-007`
+- Purpose: テクスチャ Base64 埋め込み ON/OFF の JSON v2 出力、新プロジェクトとしてのインポート、未埋め込み時の単色復元＋警告、旧 v1 / 旧 v2 後方互換自動変換、および不正 JSON 全面中止を確認する
 - Level: Unit / Integration / E2E
 - Priority: High
 - Technique: 同値分割・エラー推測・セキュリティ入力検証
 
-### TC-IO-006: テクスチャ Base64 埋め込み ON での JSON Export と Import 往復
+### TC-IO-006: テクスチャ Base64 埋め込み ON での JSON v2 Export と Import 往復
 - Design status: Confirmed
-- Angle: Positive (`R002:AC-005`, `R002:AC-007`)
+- Angle: Positive (`R002:AC-005`, `R002:AC-007`, `R003:FR-005`, `R004:FR-005`)
 - Preconditions:
-  - PNG テクスチャ付きアセット（`key0`〜`key5` 設定済み）および配置済みキューブを含むプロジェクト `Fortress` が開かれていること。
+  - PNG テクスチャ付きアセット（`key0`〜`key5`、`shape`・`rotation` 設定済み）および配置済みキューブを含むプロジェクト `Fortress` が開かれていること。
 - Test data:
   - JSON Export オプション: `Embed texture data (Base64)` = ON
 - Steps:
@@ -131,8 +145,8 @@
   2. ダウンロードされた `.json` ファイルの内容を確認する。
   3. `Home` ダイアログの `Import` から同 `.json` ファイルを選択する。
 - Expected results:
-  1. JSON 内に `schemaVersion: 1`、`projectName`、`maxSize`、`assets`（色・不透明度・`key0`〜`key5`・`fileName`/`mimeType`/`dataBase64`）、`cubes` が含まれる。
-  2. Import により新しい UUID のプロジェクトとして作成・復元（OPFS 有効時は一覧へも登録）され、テクスチャ・全プロパティ・キューブ配置およびタイトル `cubon - Fortress` が一致する。
+  1. JSON 内に `schemaVersion: 2`、`projectName`、`maxSize`、`layers`、`assets`（色・不透明度・`key0`〜`key5`・`shape`・`rotation`・`fileName`/`mimeType`/`dataBase64`）、`cubes`（`layerId` 付き）が含まれる。
+  2. Import により新しい UUID のプロジェクトとして作成・復元（OPFS 有効時は一覧へも登録）され、テクスチャ・全プロパティ・レイヤー・キューブ配置およびタイトル `cubon - Fortress` が一致する。
 
 ### TC-IO-007: テクスチャ埋め込み OFF（ファイル名のみ）での JSON Export と Import 時警告
 - Design status: Confirmed
@@ -192,11 +206,41 @@
 - Expected results:
   1. 拡張子を除いた `my-dungeon` がプロジェクト名として採用され、ブラウザタイトルが `cubon - my-dungeon` になる。
 
+### TC-IO-017: 旧 `schemaVersion: 1` および旧 `schemaVersion: 2`（`shape`/`rotation` 省略）の後方互換自動マイグレーション
+- Design status: Confirmed
+- Angle: Positive / Compatibility (`R003:FR-005`, `R003:NFR-002`, `R004:FR-005`, `R004:NFR-002`, `R003:AC-008`, `R004:AC-006`)
+- Preconditions:
+  - `Home` ダイアログが開かれていること。
+- Test data:
+  - G: `schemaVersion: 1`（`layers` なし、`cubes` に `layerId` なし、アセットに `shape`/`rotation` なし）の有効 JSON
+  - H: 旧 `schemaVersion: 2`（`layers` あり、アセットに `shape`/`rotation` 省略）の有効 JSON
+- Steps:
+  1. G を `Import` し、レイヤー構成・キューブ配置・アセット形状/回転を確認する。
+  2. H を `Import` し、アセット形状/回転を確認する。
+- Expected results:
+  1. G はエラーなく読み込まれ、デフォルトレイヤー `Layer 1`（表示中・アクティブ）が自動生成されて全キューブが `Layer 1` へ割り当てられ、全アセットが `shape: "cube"`, `rotation: { x: 0, y: 0, z: 0 }` で復元される。
+  2. H もエラーなく読み込まれ、省略された `shape` / `rotation` が `"cube"` / `{ x: 0, y: 0, z: 0 }` として後方互換復元される。
+
+### TC-IO-018: 不正レイヤー参照・同レイヤー重複座標・不正 `shape`/`rotation` JSON の全面拒否
+- Design status: Confirmed
+- Angle: Negative / Security (`R003:NFR-002`, `R004:FR-005`, `R004:NFR-002`, `R004:AC-007`)
+- Preconditions:
+  - 既存の正常プロジェクトが開かれ、OPFS にも既存プロジェクトが保存されていること。
+- Test data:
+  - I: `schemaVersion: 2` で `layers` が空配列、または `layerId` 重複・存在しない `layerId` を参照する `cubes`
+  - J: `schemaVersion: 2` で同一 `layerId` 内に重複座標 `(x, y, z)` を持つ `cubes`
+  - K: アセットに不正な `shape: "sphere"`、または不正な `rotation: { x: 45, y: 0, z: 0 }` / `rotation: null` を含む JSON
+- Steps:
+  1. I〜K の各ファイルを順に `Import` する。
+- Expected results:
+  1. いずれも検証エラー（`INVALID_STRUCTURE` / `INVALID_CUBE_REF` / `INVALID_ASSET`）として全面拒否され、英語エラーメッセージが表示される。
+  2. 現在の編集状態および OPFS 保存データに影響を与えない。
+
 ---
 
 ## SC-IO-005: glb フォーマットのエクスポートと非機能・リソース確認
-- Requirement: `R002:FR-008`, `R002:NFR-001`, `R002:NFR-004`, `R002:AC-010`
-- Purpose: `.glb` の有効性（座標系・スケール・アセット単位結合・半透明 `BLEND`・テクスチャ・`extras`）、空マップ拒否、および大規模データ処理を確認する
+- Requirement: `R002:FR-008`, `R002:NFR-001`, `R002:NFR-004`, `R003:FR-005`, `R004:FR-005`, `R002:AC-010`, `R003:AC-009`, `R004:AC-008`
+- Purpose: `.glb` の有効性（座標系・スケール・アセット単位結合・半透明 `BLEND`・テクスチャ・`extras`・表示レイヤー限定・三角柱と回転出力）、空マップ拒否、および大規模データ処理を確認する
 - Level: Unit / Integration / E2E / Nonfunctional
 - Priority: High
 - Technique: 同値分割・境界値分析・非機能テスト
@@ -269,3 +313,19 @@
 - Expected results:
   1. ブラウザタブがクラッシュ（OOM）または永久フリーズせず各処理が完了し、保存・出力データが破損していない。
   2. 処理時間の合否閾値は `QA-Q003` の確定後に適用する。
+
+### TC-IO-019: 複数レイヤー（表示/非表示混在）と回転付き三角柱の GLB Export
+- Design status: Confirmed
+- Angle: Positive / Boundary (`R003:FR-005`, `R004:FR-005`, `R003:AC-009`, `R004:AC-008`)
+- Preconditions:
+  - `Layer 1`（表示中・非アクティブ）に不透明アセットA（`opacity: 100%`, `shape: "cube"`）、`Layer 2`（表示中・アクティブ）に回転付き三角柱アセットB（`shape: "prism"`, `rotation: { x: 0, y: 90, z: 0 }`, セル `(2, 0, 1)`）、`Layer 3`（非表示）にアセットCを配置していること。
+- Test data:
+  - 上記3レイヤー構成（表示2・非表示1）、および全表示レイヤーが空で非表示レイヤーのみにキューブがある状態
+- Steps:
+  1. ヘッダの `Export` → `Export GLB` を実行し、出力 `.glb` の JSON チャンクおよび外部 glTF ビューアでの形状・向きを確認する。
+  2. `Layer 1`・`Layer 2` をすべて非表示にし（`Layer 3` のみキューブあり・非表示）、`Export GLB` を実行する。
+- Expected results:
+  1. 非表示レイヤー（`Layer 3`）のアセットCは出力に含まれない。
+  2. 非アクティブ表示レイヤー（`Layer 1`）のアセットAには編集用透過（`0.4`）が適用されず、本来の不透明度（不透明、`alphaMode` 未設定）で出力される。
+  3. 三角柱アセットBは三角柱ジオメトリ（1セルあたり 18頂点・24インデックス＝8三角形）かつオイラー順 `XYZ` で `Y=90°` 回転した座標が `[2,3]×[0,1]×[1,2]` のセル内に収まって出力され、3D ビューポート表示と向きが一致する。
+  4. 表示中レイヤーに配置が0個の場合は `EMPTY_MAP` としてエラー通知され出力されない。

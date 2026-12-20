@@ -15,8 +15,8 @@
 - Test data:
   - 新規追加アセット（`Cube 2`）
 - Steps:
-  1. 左側アセットエリアの `+ Add Cube` ボタンをクリックする。
-  2. 追加された `Cube 2` がマップ上で未使用の状態で、その `Delete` ボタンをクリックする。
+  1. 左側アセットエリアの追加ボタン（`aria-label="+ Add Cube"`）をクリックする。
+  2. 追加された `Cube 2` がマップ上で未使用の状態で、その削除ボタン（`aria-label="Delete Cube 2"`）をクリックする。
 - Expected results:
   1. `Cube 2` が一覧へ追加され、自動的に選択状態となり右側プロパティへ表示される。
   2. 未使用アセットの削除では確認ダイアログが出ずに即座に一覧から削除され、残存する `Cube 1` が選択状態に戻る。
@@ -29,9 +29,9 @@
 - Test data:
   - 配置座標: `(0,0,0)`, `(1,0,0)`, `(2,0,0)`
 - Steps:
-  1. `Cube 2` の `Delete` ボタンをクリックする。
+  1. `Cube 2` の削除ボタン（`aria-label="Delete Cube 2"`）をクリックする。
   2. 表示された確認ダイアログで `Cancel` をクリックする。
-  3. 再度 `Delete` ボタンをクリックし、確認ダイアログで `Delete Asset` をクリックする。
+  3. 再度削除ボタンをクリックし、確認ダイアログで `Delete Asset` をクリックする。
   4. `Undo` を1回実行し、続けて `Redo` を1回実行する。
 - Expected results:
   1. 確認ダイアログに使用中キューブ数（3個）を含む英語警告が表示され、`Cancel` 時はアセット・配置キューブとも保持される。
@@ -197,3 +197,106 @@
 - Expected results:
   1. 値変更なしのフォーカスアウトでは余分な Undo 履歴が積まれない。
   2. 1回の `Undo` で `key0` が `""` へ戻り、`Redo` で `"hazard"` が入力欄へ再反映される。
+
+---
+
+## SC-ASSET-005: アセット複製機能とテクスチャ参照カウント整合
+- Requirement: `R004:FR-001`, `R004:NFR-003`, `R004:AC-001`, `R004:AC-002`
+- Purpose: アセット複製時の属性コピー、直下挿入・連番命名・自動選択、配置済みオブジェクト不変、Undo/Redo、およびテクスチャ参照カウントの対称管理を確認する
+- Level: Unit / Component / E2E
+- Priority: High
+- Technique: ユースケーステスト・状態遷移テスト・境界値分析
+
+### TC-ASSET-012: アセット複製（直下挿入・`Copy` 連番・独立性・配置数不変・Undo/Redo）
+- Design status: Confirmed
+- Angle: Positive / Boundary (`R004:FR-001`, `R004:AC-001`, `R004:AC-002`)
+- Preconditions:
+  - アセットA（名前 `Wall`、色 `#336699`、不透明度 `85%`、`key0="solid"`, `shape="prism"`, `rotation={x:0,y:90,z:180}`）と別アセットCが存在し、`Wall` でマップ上に3個配置していること。
+- Test data:
+  - 複製元: `Wall`（2回連続複製）
+- Steps:
+  1. 左側 `Cube Assets` パネルで `Wall` 行の複製ボタン（`aria-label="Duplicate Wall"`）をクリックする。
+  2. 再度 `Wall` 行の複製ボタンをクリックする。
+  3. `Wall Copy` の色を `#ff5500`・Y回転を `270°` に変更する。
+  4. `Undo` を複数回実行し、続けて `Redo` を実行する。
+- Expected results:
+  1. 1回目の複製で `Wall` の**直下**（`Wall` と C の間）に `Wall Copy` が挿入・自動選択され、全属性（色・不透明度・`key0`〜`key5`・`shape`・`rotation`）が一致している。
+  2. 2回目の複製では既存名と衝突しない `Wall Copy 2` が生成される。
+  3. 複製によってマップ上の配置済みオブジェクト数は3個のままで増えない。
+  4. `Wall Copy` を編集しても元の `Wall` の色・回転は変化しない。
+  5. `Undo` / `Redo` で複製アセットの作成・位置・選択状態が復元される。
+
+### TC-ASSET-013: テクスチャ付きアセット複製→元削除→Undo/Redo・履歴上限破棄の参照カウント安全性
+- Design status: Confirmed
+- Angle: State transition / Memory (`R004:FR-001`, `R004:NFR-003`, `R004:AC-001`)
+- Preconditions:
+  - 有効な PNG テクスチャを設定したアセットAが存在すること。
+- Test data:
+  - 有効な PNG 画像ファイル（5MB 以下）
+- Steps:
+  1. アセットAを複製してアセットBを作成する。
+  2. 元アセットAを削除し、アセットBのテクスチャ表示および 3D 配置を確認する。
+  3. `Undo` で元アセットAを復元し、さらに51回以上の編集を行って古いコマンドを履歴上限（50件）から追い出す。
+- Expected results:
+  1. 複製時にテクスチャの参照カウントが正しく増加し、元アセットAを削除してもアセットBのテクスチャ `ObjectURL` が早期解放されず正常に表示される。
+  2. Undo 復元や履歴 50 件超過によるコマンド破棄（`dispose()`）を経ても、使用中テクスチャが破損せず、全参照解除後は `revokeObjectURL` が対称に呼ばれる。
+
+---
+
+## SC-ASSET-006: 三角柱形状（`Prism`）・X/Y/Z 90度単位回転と既存機能統合
+- Requirement: `R004:FR-002`, `R004:FR-003`, `R004:FR-004`, `R004:FR-006`, `R004:NFR-001`, `R004:NFR-004`, `R004:AC-003`, `R004:AC-004`, `R004:AC-005`
+- Purpose: `Cube` ↔ `Prism` 形状切替、三角柱基準形状（底面 `1:1:√2`・高さ `1`）と三角形スウォッチ識別、X/Y/Z 軸 `0°/90°/180°/270°` 回転（中心 `(0,0,0)`・オイラー順 `XYZ`）、およびツール/レイヤー透過との統合を確認する
+- Level: Unit / Component / E2E
+- Priority: High
+- Technique: 同値分割・境界値分析・状態遷移テスト・ユースケーステスト
+
+### TC-ASSET-014: 形状切替（`Cube` ↔ `Prism`）・三角柱基準形状・三角形スウォッチ識別
+- Design status: Confirmed
+- Angle: Positive / Boundary (`R004:FR-002`, `R004:FR-006`, `R004:AC-003`)
+- Preconditions:
+  - 初期アセット（`Shape: Cube`, `Rotation: 0°, 0°, 0°`）が選択され、セル `(2, 0, 2)` に配置済みであること。
+- Test data:
+  - 形状変更: `Cube` → `Prism` → `Cube`、および PNG テクスチャ適用
+- Steps:
+  1. 右側 `Properties` タブで `Shape` セレクタを `Prism` へ変更する。
+  2. 左側 `Cube Assets` パネルのプレビュースウォッチおよび 3D ビューポートのセル `(2, 0, 2)` の形状・UV を確認する。
+  3. テクスチャを適用し、側面および上下面の貼り付けを確認する。
+  4. `Undo` → `Redo` を実行する。
+- Expected results:
+  1. 左側 `Cube Assets` パネルのスウォッチが三角形表示（`data-shape="prism"`）へ変わり、立方体アセットと視覚的に区別できる。
+  2. セル `(2, 0, 2)` が即座に上下面 `1:1:√2`（`Y = ±0.5`・直角頂点 `(-0.5,-0.5)`）・高さ `1` の三角柱へ更新され、`[2,3]×[0,1]×[2,3]` のセル境界内に収まる。
+  3. テクスチャが側面および上下面に破綻なく表示される。
+  4. `Undo` で `Cube` へ戻り、`Redo` で再び `Prism` へ切り替わる。
+
+### TC-ASSET-015: X / Y / Z 各軸の90度単位回転（`Cube` / `Prism` 共通・オイラー順 `XYZ`・Undo/Redo）
+- Design status: Confirmed
+- Angle: Positive / Boundary (`R004:FR-003`, `R004:AC-004`)
+- Preconditions:
+  - テクスチャ付き `Cube` アセットと `Prism` アセットがそれぞれマップ上に配置されていること。
+- Test data:
+  - 回転角度: X=`90°`, Y=`180°`, Z=`270°`（および全軸 `0°` 復帰）
+- Steps:
+  1. `Prism` アセットを選択し、`Properties` タブの `Rotation` で `X` を `90°`、`Y` を `180°`、`Z` を `270°` へ順に変更する。
+  2. テクスチャ付き `Cube` アセットを選択し、`Rotation` の `Y` を `90°` へ変更する。
+  3. `Undo` および `Redo` を実行する。
+- Expected results:
+  1. すべての回転がセル中心 `(0, 0, 0)` を基準にオイラー順 `XYZ` で即座に適用され、セル境界からはみ出さない。
+  2. 立方体アセットでもテクスチャの向きが90度単位で回転反映される。
+  3. `Undo` / `Redo` で回転角度および 3D 表示が正確に復元される。
+
+### TC-ASSET-016: 回転付き三角柱に対するツール（`Brush`/`Bucket`/`Eraser`/`Pick`）と複数レイヤー透過表示の統合
+- Design status: Confirmed
+- Angle: Positive / Integration (`R004:FR-004`, `R004:NFR-001`, `R004:AC-005`)
+- Preconditions:
+  - `Layer 1` と `Layer 2` が存在し、回転付き `Prism` アセット（例: `Y=90°`）を用意していること。
+- Test data:
+  - `Layer 1` に回転付き三角柱を配置、`Layer 2` をアクティブ化
+- Steps:
+  1. `Layer 1` に回転付き三角柱を `Brush` で配置し、`Layer 2` をアクティブにする。
+  2. `Layer 2` 上で同一座標または隣接セルへ別回転の三角柱を `Brush` / `Bucket` で配置する。
+  3. `Eraser` で `Layer 2` の三角柱を削除し、`Layer 1` の三角柱が影響を受けないことを確認する。
+  4. `Pick` で表示中の非アクティブレイヤー `Layer 1` 上の三角柱をクリックする。
+- Expected results:
+  1. 非アクティブな `Layer 1` の三角柱が透明度60%（不透明度40%乗算）で表示され、アクティブな `Layer 2` は元不透明度で表示される。
+  2. `Brush` / `Bucket` / `Eraser` はアクティブレイヤーのみを対象に三角柱ジオメトリと整合して動作する。
+  3. `Pick` で `Layer 1` の三角柱アセットが選択され、`Brush` ツールへ自動切替する。

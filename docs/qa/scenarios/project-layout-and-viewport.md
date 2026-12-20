@@ -39,7 +39,7 @@
   4. 再度 `Home` → `New Project` を開き、ケースBの値を入力して `Create Project` をクリックする。
 - Expected results:
   1. ケースA確定後、サイズ `1 × 1 × 1` の空プロジェクトが開き、タイトルが `cubon - MinBox` になる。
-  2. ケースB確定後、サイズ `64 × 64 × 64` の空プロジェクトが開き、タイトルが `cubon - MaxWorld` になり、Undo/Redo が無効化されグリッド面が `XZ`・Layer `0` へリセットされる。
+  2. ケースB確定後、サイズ `64 × 64 × 64` の空プロジェクトが開き、タイトルが `cubon - MaxWorld` になり、Undo/Redo が無効化されグリッド面が `XZ`・`Slice: 0 / 63`、デフォルトレイヤー `Layer 1` へリセットされる。
 
 ### TC-PROJ-003: 新規プロジェクト作成の不正入力拒否（範囲外・小数・空名）
 - Design status: Confirmed
@@ -59,8 +59,8 @@
 ---
 
 ## SC-PROJ-002: 右側プロパティエリアの折りたたみ／再展開とビューポート追従
-- Requirement: `FR-002`, `FR-008`, `AC-019`
-- Purpose: 右側プロパティエリアを `40px` スリムレールへ折りたたみ・再展開した際、未確定編集が保護され3Dビューポートが拡大・追従することを確認する
+- Requirement: `FR-002`, `FR-008`, `R003:FR-003`, `AC-019`
+- Purpose: 右側パネル（`Properties` / `Layers` タブ構成）を `40px` スリムレールへ折りたたみ・再展開した際、未確定編集が保護され3Dビューポートが拡大・追従することを確認する
 - Level: Component / E2E
 - Priority: Medium
 - Technique: 状態遷移テスト
@@ -147,7 +147,7 @@
 - Test data:
   - 複数アセット（不透明・半透明混在）と、同一層への `Bucket` 塗りつぶし（最大 `4,096` セル）および複数層への連続配置（数千キューブ規模）
 - Steps:
-  1. `XZ` 面 Layer `0` で `Bucket` ツールをクリックし、`64 × 64` 全面塗りつぶしの応答時間を DevTools Performance で計測する。
+  1. `XZ` 面 `Slice: 0` で `Bucket` ツールをクリックし、`64 × 64` 全面塗りつぶしの応答時間を DevTools Performance で計測する。
   2. 複数層にキューブを配置した状態でカメラ回転・パン・ズームおよび `j`/`k` 層移動を行いフレームレートを計測する。
   3. `Brush` 連続ドラッグおよび `Eraser` 連続削除の応答時間を計測する。
 - Expected results:
@@ -167,3 +167,42 @@
 - Expected results:
   1. `1280px` 幅でヘッダの全操作ボタンおよび `Export` ドロップダウンメニューがクリッピングされず操作可能である。
   2. `1024px` 幅でも中央3Dビューポートが潰れず、左右パネルは縦スクロールで全項目へアクセスできる。
+
+---
+
+## SC-PROJ-004: ヘッダ `Slice` 改称・英語ラベル一貫性および実装先行 UI 調整確認
+- Requirement: `FR-003`, `R003:FR-007`, `R004:NFR-004`, `QA-REF-001`, `QA-REF-002`, `QA-REF-003`
+- Purpose: 既存ヘッダの `Layer` → `Slice` 改称および新規追加 UI 文言の英語統一、ならびに仕様書未反映の UI 調整項目（アイコン化・枠線除去・下部ヒント削除）の確認を行う
+- Level: Component / E2E
+- Priority: Medium
+- Technique: 同値分割・仕様差分確認
+
+### TC-PROJ-010: ヘッダ `Slice` 表記改称および `R004` 追加 UI ラベルの英語表記確認
+- Design status: Confirmed
+- Angle: Positive (`R003:FR-007`, `R004:NFR-004`)
+- Preconditions:
+  - デフォルトプロジェクトが開かれていること。
+- Test data:
+  - なし
+- Steps:
+  1. ヘッダのグリッドスライス操作部（`-` / 表示枠 / `+`）のテキストおよび `aria-label` を確認する。
+  2. 左側 `Cube Assets` パネルおよび右側 `Properties` / `Layers` タブのラベル・選択肢を確認する。
+- Expected results:
+  1. ヘッダの表示が `Slice: 0 / 15` となっており、増減ボタンのアクセシブル名が `Decrease Slice` / `Increase Slice` である（旧 `Layer` 表記が残っていない）。
+  2. 追加された全 UI 要素（`Duplicate`, `Shape`, `Cube`, `Prism`, `Rotation`, `X`, `Y`, `Z`, `Layers`, `+ Add Layer` 等）が英語表記で統一されている。
+
+### TC-PROJ-011: 実装先行 UI 調整項目（アイコンボタン・`Slice` 枠線・ビューポート下部ヒント）の視覚・アクセシビリティ確認
+- Design status: Needs clarification（仕様・設計書への正式反映について `QA-Q004`, `QA-Q005` 参照）
+- Angle: Positive / Visual / Accessibility (`QA-REF-001`, `QA-REF-002`, `QA-REF-003`)
+- Preconditions:
+  - アプリケーションがブラウザ（幅 `1280px` 以上）で開かれていること。
+- Test data:
+  - なし
+- Steps:
+  1. ヘッダの描画ツール（`Brush` / `Bucket` / `Eraser` / `Pick`）、左側 `Cube Assets` の追加・複製・削除ボタン、右側 `Layers` タブの操作ボタンの表示および `aria-label` / `title` を確認する。
+  2. ヘッダの `-` / `Slice: 0 / 15` / `+` 中央表示枠の外観を確認する。
+  3. 中央 3D ビューポートの左上および左下オーバーレイ表示を確認する。
+- Expected results:
+  1. 対象ボタンがアイコン（`react-icons`）で表示され、全アイコンボタンに英語の `aria-label` およびホバーツールチップ（`title`）が付与され、キーボード・スクリーンリーダーから識別できる（※正式仕様化は `QA-Q004` 確認待ち）。
+  2. `Slice: 0 / 15` の中央表示枠に不要な白枠線が表示されず、隣接する `-` / `+` ボタンとの境界崩れがない。
+  3. 3D ビューポート左上の `Size: 16 × 16 × 16` 表示は維持され、左下の操作説明テキストオーバーレイは非表示である（※正式仕様化は `QA-Q005` 確認待ち）。
