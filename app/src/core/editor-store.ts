@@ -20,6 +20,7 @@ import {
   sanitizeAssetKeys,
   type AssetId,
   type AssetRotation,
+  type AssetShape,
   type CommandDiff,
   type CoordKey,
   type CubeAsset,
@@ -39,6 +40,7 @@ import {
   AddAssetCommand,
   AddLayerCommand,
   BatchCubeChangeCommand,
+  CompositeCommand,
   DeleteAssetCommand,
   DeleteLayerCommand,
   DuplicateAssetCommand,
@@ -49,6 +51,15 @@ import {
   type AssetPatch,
   type RemovedCubeRef
 } from './commands.ts';
+
+interface ActiveTransaction {
+  readonly label: string;
+  readonly commands: EditorCommand[];
+  readonly startStateId: number;
+  readonly startSelectedAssetId: AssetId | null;
+  readonly startActiveLayerId: LayerId;
+  readonly startDimInactiveLayers: boolean;
+}
 
 export type ProjectCreateResult =
   | { readonly ok: true }
@@ -72,6 +83,7 @@ export class EditorStore {
   private redoStack: EditorCommand[] = [];
   private undoStates: StateTransition[] = [];
   private redoStates: StateTransition[] = [];
+  private transaction: ActiveTransaction | null = null;
   private stateCounter = 1;
   private currentStateId = 1;
   private savedStateId: number | null = 1;
@@ -361,6 +373,14 @@ export class EditorStore {
   }
 
   addLayer(): LayerId {
+    return this.addLayerWithOptions();
+  }
+
+  addLayerWithOptions(options?: {
+    readonly name?: string;
+    readonly visible?: boolean;
+    readonly select?: boolean;
+  }): LayerId {
     let index = this.nextLayerCounter;
     while (this.project.layers.has(`layer-${index}`)) {
       index += 1;
@@ -368,10 +388,10 @@ export class EditorStore {
     this.nextLayerCounter = index + 1;
     const layer: CubeLayer = {
       id: `layer-${index}`,
-      name: this.dict.layersPanel.defaultLayerName(index),
-      visible: true
+      name: options?.name?.trim() || this.dict.layersPanel.defaultLayerName(index),
+      visible: options?.visible ?? true
     };
-    this.executeCommand(new AddLayerCommand(layer, this.activeLayerId));
+    this.executeCommand(new AddLayerCommand(layer, this.activeLayerId, options?.select ?? true));
     return layer.id;
   }
 
@@ -414,7 +434,15 @@ export class EditorStore {
       return;
     }
     const toIndex = direction === 'up' ? fromIndex - 1 : fromIndex + 1;
-    if (toIndex < 0 || toIndex >= this.project.layerOrder.length) {
+    this.moveLayerToIndex(layerId, toIndex);
+  }
+
+  moveLayerToIndex(layerId: LayerId, toIndex: number): void {
+    const fromIndex = this.project.layerOrder.indexOf(layerId);
+    if (fromIndex < 0 || toIndex < 0 || toIndex >= this.project.layerOrder.length) {
+      return;
+    }
+    if (fromIndex === toIndex) {
       return;
     }
     this.executeCommand(new ReorderLayerCommand(layerId, fromIndex, toIndex));
@@ -463,19 +491,60 @@ export class EditorStore {
     while (this.project.assets.has(`asset-${index}`)) {
       index += 1;
     }
-    this.nextAssetCounter = index + 1;
     const color = DEFAULT_SWATCH_COLORS[(index - 1) % DEFAULT_SWATCH_COLORS.length] ?? '#ffffff';
-    const newAsset: CubeAsset = {
-      id: `asset-${index}`,
+    return this.addAssetWithOptions({
       name: this.dict.assetPanel.defaultAssetName(index),
       color,
       opacity: 100,
-      texture: null,
-      keys: createDefaultAssetKeys(),
       shape: DEFAULT_ASSET_SHAPE,
-      rotation: createDefaultAssetRotation()
+      rotation: createDefaultAssetRotation(),
+      select: true
+    });
+  }
+
+  addAssetWithOptions(options: {
+    readonly name: string;
+    readonly color?: string;
+    readonly opacity?: number;
+    readonly shape?: AssetShape;
+    readonly rotation?: Partial<AssetRotation>;
+    readonly keys?: Partial<CubeAssetKeys>;
+    readonly select?: boolean;
+  }): AssetId {
+    let index = this.nextAssetCounter;
+    while (this.project.assets.has(`asset-${index}`)) {
+      index += 1;
+    }
+    this.nextAssetCounter = index + 1;
+    const defaultColor =
+      DEFAULT_SWATCH_COLORS[(index - 1) % DEFAULT_SWATCH_COLORS.length] ?? '#ffffff';
+    const color =
+      options.color !== undefined
+        ? (normalizeHexColor(options.color) ?? defaultColor)
+        : defaultColor;
+    const defaultRotation = createDefaultAssetRotation();
+    const newAsset: CubeAsset = {
+      id: `asset-${index}`,
+      name: options.name.trim() || this.dict.assetPanel.defaultAssetName(index),
+      color,
+      opacity: options.opacity !== undefined ? clampOpacity(options.opacity) : 100,
+      texture: null,
+      keys: options.keys ? sanitizeAssetKeys(options.keys) : createDefaultAssetKeys(),
+      shape: options.shape ?? DEFAULT_ASSET_SHAPE,
+      rotation: options.rotation
+        ? {
+            x: options.rotation.x ?? defaultRotation.x,
+            y: options.rotation.y ?? defaultRotation.y,
+            z: options.rotation.z ?? defaultRotation.z
+          }
+        : defaultRotation
     };
-    const cmd = new AddAssetCommand(newAsset, this.selectedAssetId, this.textureManager);
+    const cmd = new AddAssetCommand(
+      newAsset,
+      this.selectedAssetId,
+      this.textureManager,
+      options.select ?? true
+    );
     this.executeCommand(cmd);
     return newAsset.id;
   }
@@ -699,9 +768,82 @@ export class EditorStore {
     this.emit({ type: 'selection-changed', snapshot: this.refreshSnapshot() });
   }
 
+  applyBatchCubeChanges(label: string, diffs: readonly CubeDiff[]): void {
+    if (diffs.length === 0) {
+      return;
+    }
+    const cmd = new BatchCubeChangeCommand(label, diffs);
+    this.executeCommand(cmd);
+  }
+
+  isInTransaction(): boolean {
+    return this.transaction !== null;
+  }
+
+  beginTransaction(label: string = 'Batch Edit'): void {
+    if (this.transaction !== null) {
+      throw new Error('Nested transactions are not supported.');
+    }
+    this.transaction = {
+      label,
+      commands: [],
+      startStateId: this.currentStateId,
+      startSelectedAssetId: this.selectedAssetId,
+      startActiveLayerId: this.activeLayerId,
+      startDimInactiveLayers: this.dimInactiveLayers
+    };
+  }
+
+  commitTransaction(): void {
+    const tx = this.transaction;
+    if (!tx) {
+      return;
+    }
+    this.transaction = null;
+    if (tx.commands.length === 0) {
+      this.currentStateId = tx.startStateId;
+      return;
+    }
+    const composite = new CompositeCommand(tx.label, tx.commands);
+    this.clearRedoStack();
+    const nextStateId = ++this.stateCounter;
+    this.undoStack.push(composite);
+    this.undoStates.push({ beforeStateId: tx.startStateId, afterStateId: nextStateId });
+    this.currentStateId = nextStateId;
+    while (this.undoStack.length > MAX_HISTORY_LENGTH) {
+      const oldest = this.undoStack.shift();
+      this.undoStates.shift();
+      oldest?.dispose?.();
+    }
+    this.emit({ type: 'selection-changed', snapshot: this.refreshSnapshot() });
+  }
+
+  rollbackTransaction(): void {
+    const tx = this.transaction;
+    if (!tx) {
+      return;
+    }
+    this.transaction = null;
+    for (let i = tx.commands.length - 1; i >= 0; i -= 1) {
+      const cmd = tx.commands[i]!;
+      cmd.undo(this.project);
+      cmd.dispose?.();
+    }
+    this.currentStateId = tx.startStateId;
+    this.selectedAssetId = tx.startSelectedAssetId;
+    this.activeLayerId = tx.startActiveLayerId;
+    this.dimInactiveLayers = tx.startDimInactiveLayers;
+    this.emit({ type: 'project-reset', snapshot: this.refreshSnapshot() });
+  }
+
   executeCommand(cmd: EditorCommand): void {
     const diff = cmd.execute(this.project);
-    this.pushUndo(cmd);
+    if (this.transaction !== null) {
+      this.transaction.commands.push(cmd);
+      this.currentStateId = ++this.stateCounter;
+    } else {
+      this.pushUndo(cmd);
+    }
     this.emitCommandDiff(diff);
   }
 
@@ -789,6 +931,12 @@ export class EditorStore {
   }
 
   private clearHistory(): void {
+    if (this.transaction) {
+      for (const cmd of this.transaction.commands) {
+        cmd.dispose?.();
+      }
+      this.transaction = null;
+    }
     for (const cmd of this.undoStack) {
       cmd.dispose?.();
     }

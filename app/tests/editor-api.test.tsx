@@ -1,0 +1,629 @@
+// @vitest-environment happy-dom
+import { StrictMode } from 'react';
+import { render, cleanup } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  API_GUIDE_TOPICS,
+  EditorApi,
+  type GuideTopic,
+  type ViewportApiAdapter
+} from '../src/core/editor-api.ts';
+import { EditorStore } from '../src/core/editor-store.ts';
+import { GridController } from '../src/core/grid-controller.ts';
+import { EN_DICTIONARY } from '../src/i18n/en.ts';
+import { GlbExporter } from '../src/io/glb-exporter.ts';
+import {
+  OpfsProjectRepository,
+  type OpfsDirectoryHandleLike,
+  type OpfsFileHandleLike
+} from '../src/io/opfs-repository.ts';
+import { ProjectJsonCodec, uint8ArrayToBase64 } from '../src/io/project-json-codec.ts';
+import { TextureAssetManager, type TextureUrlAdapter } from '../src/model/texture-manager.ts';
+import { MAX_TEXTURE_BYTES } from '../src/model/types.ts';
+import { EditorProvider } from '../src/ui/editor-context.tsx';
+
+const PNG_BYTES = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52
+]);
+
+class MemoryFileHandle implements OpfsFileHandleLike {
+  readonly kind = 'file' as const;
+  readonly name: string;
+  private blob: Blob = new Blob([]);
+
+  constructor(name: string) {
+    this.name = name;
+  }
+
+  async getFile(): Promise<Blob> {
+    return this.blob;
+  }
+
+  async createWritable() {
+    let nextBlob: Blob = new Blob([]);
+    return {
+      write: async (data: Blob | Uint8Array | string) => {
+        if (typeof data === 'string') {
+          nextBlob = new Blob([data], { type: 'application/json' });
+        } else if (data instanceof Uint8Array) {
+          const copy = new Uint8Array(data.byteLength);
+          copy.set(data);
+          nextBlob = new Blob([copy.buffer]);
+        } else {
+          nextBlob = data;
+        }
+      },
+      close: async () => {
+        this.blob = nextBlob;
+      }
+    };
+  }
+}
+
+class MemoryDirectoryHandle implements OpfsDirectoryHandleLike {
+  readonly kind = 'directory' as const;
+  readonly name: string;
+  private readonly children = new Map<string, MemoryDirectoryHandle | MemoryFileHandle>();
+
+  constructor(name: string) {
+    this.name = name;
+  }
+
+  async getDirectoryHandle(
+    name: string,
+    options?: { create?: boolean }
+  ): Promise<OpfsDirectoryHandleLike> {
+    const existing = this.children.get(name);
+    if (existing) {
+      if (existing.kind !== 'directory') {
+        throw new Error(`Not a directory: ${name}`);
+      }
+      return existing;
+    }
+    if (!options?.create) {
+      throw new DOMException(`Missing directory: ${name}`, 'NotFoundError');
+    }
+    const created = new MemoryDirectoryHandle(name);
+    this.children.set(name, created);
+    return created;
+  }
+
+  async getFileHandle(name: string, options?: { create?: boolean }): Promise<OpfsFileHandleLike> {
+    const existing = this.children.get(name);
+    if (existing) {
+      if (existing.kind !== 'file') {
+        throw new Error(`Not a file: ${name}`);
+      }
+      return existing;
+    }
+    if (!options?.create) {
+      throw new DOMException(`Missing file: ${name}`, 'NotFoundError');
+    }
+    const created = new MemoryFileHandle(name);
+    this.children.set(name, created);
+    return created;
+  }
+
+  async removeEntry(name: string): Promise<void> {
+    if (!this.children.has(name)) {
+      throw new DOMException(`Missing entry: ${name}`, 'NotFoundError');
+    }
+    this.children.delete(name);
+  }
+
+  async *entries(): AsyncIterableIterator<[string, OpfsDirectoryHandleLike | OpfsFileHandleLike]> {
+    for (const entry of this.children.entries()) {
+      yield entry;
+    }
+  }
+}
+
+function createHarness(options?: { opfsAvailable?: boolean }) {
+  const revokedUrls: string[] = [];
+  let urlSeq = 1;
+  const texAdapter: TextureUrlAdapter = {
+    createObjectUrl: () => `blob:test-${urlSeq++}`,
+    revokeObjectUrl: (url) => revokedUrls.push(url),
+    verifyImageDecode: async () => true
+  };
+  const textureManager = new TextureAssetManager(texAdapter, EN_DICTIONARY);
+  const store = new EditorStore(textureManager, EN_DICTIONARY);
+  const gridController = new GridController(store.getSnapshot().maxSize);
+  const rootDir = new MemoryDirectoryHandle('root');
+  const opfsAvailable = options?.opfsAvailable ?? true;
+  const opfsRepository = new OpfsProjectRepository(
+    {
+      getRootDirectory: async () => {
+        if (!opfsAvailable) {
+          throw new Error('OPFS unavailable');
+        }
+        return rootDir;
+      },
+      createObjectUrl: () => `blob:thumb-${urlSeq++}`,
+      revokeObjectUrl: (url) => revokedUrls.push(url)
+    },
+    EN_DICTIONARY
+  );
+  const jsonCodec = new ProjectJsonCodec(EN_DICTIONARY);
+  const glbExporter = new GlbExporter(EN_DICTIONARY);
+  const api = new EditorApi({
+    store,
+    textureManager,
+    gridController,
+    opfsRepository,
+    jsonCodec,
+    glbExporter,
+    getOpfsAvailable: () => opfsAvailable,
+    revokeObjectUrl: (url) => revokedUrls.push(url)
+  });
+
+  return {
+    api,
+    store,
+    textureManager,
+    gridController,
+    opfsRepository,
+    revokedUrls
+  };
+}
+
+afterEach(() => {
+  cleanup();
+  delete window.cubeEdit;
+});
+
+describe('EditorApi (CHG-0008 / R005)', () => {
+  it('returns capabilities and domain constraints (AC-001)', () => {
+    const { api } = createHarness();
+    const res = api.getCapabilities();
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.data.constraints.gridMinSize).toBe(1);
+    expect(res.data.constraints.gridMaxSize).toBe(64);
+    expect(res.data.constraints.shapes).toEqual(['cube', 'prism']);
+    expect(res.data.constraints.rotations).toEqual([0, 90, 180, 270]);
+    expect(res.data.constraints.maxTextureBytes).toBe(MAX_TEXTURE_BYTES);
+    expect(res.data.opfsAvailable).toBe(true);
+    expect(res.data.namespaces.opfs).toContain('saveProject');
+  });
+
+  it('creates a new project immediately even when dirty and resets grid (AC-002)', () => {
+    const { api, store, gridController } = createHarness();
+    api.assets.create({ name: 'DirtyMarker' });
+    expect(store.isDirty()).toBe(true);
+
+    gridController.setPlane('XY');
+    gridController.moveOffset(1);
+
+    const res = api.project.create({ size: { x: 20, y: 12, z: 20 }, name: 'Forest' });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.data.projectName).toBe('Forest');
+    expect(res.data.maxSize).toEqual({ x: 20, y: 12, z: 20 });
+    expect(res.data.isDirty).toBe(false);
+    expect(gridController.getGridState()).toEqual({ plane: 'XZ', offset: 0 });
+  });
+
+  it('creates, updates, duplicates, selects, and deletes assets with full attributes (AC-003)', () => {
+    const { api } = createHarness();
+    const ground = api.assets.create({ name: 'Ground', color: '#5ec269', shape: 'cube' });
+    const wall = api.assets.create({ name: 'Wall', color: '#8c8c8c', shape: 'cube' });
+    const rock = api.assets.create({
+      name: 'Rock',
+      color: '#666666',
+      shape: 'prism',
+      rotation: { x: 0, y: 90, z: 0 },
+      opacity: 80,
+      keys: { key0: 'terrain' }
+    });
+    expect(ground.ok && wall.ok && rock.ok).toBe(true);
+    if (!ground.ok || !wall.ok || !rock.ok) return;
+
+    expect(rock.data.shape).toBe('prism');
+    expect(rock.data.rotation).toEqual({ x: 0, y: 90, z: 0 });
+    expect(rock.data.opacity).toBe(80);
+    expect(rock.data.keys.key0).toBe('terrain');
+
+    const dup = api.assets.duplicate(rock.data.id);
+    expect(dup.ok).toBe(true);
+    if (!dup.ok) return;
+    expect(dup.data.name).toBe('Rock Copy');
+    expect(dup.data.shape).toBe('prism');
+
+    const upd = api.assets.update(dup.data.id, { color: '#abcdef', rotation: { y: 180 } });
+    expect(upd.ok).toBe(true);
+    if (!upd.ok) return;
+    expect(upd.data.color).toBe('#abcdef');
+    expect(upd.data.rotation).toEqual({ x: 0, y: 180, z: 0 });
+
+    const sel = api.assets.select(wall.data.id);
+    expect(sel.ok).toBe(true);
+    const info = api.project.getInfo();
+    expect(info.ok && info.data.selectedAssetId).toBe(wall.data.id);
+
+    const del = api.assets.delete(dup.data.id);
+    expect(del.ok).toBe(true);
+    expect(api.assets.get(dup.data.id).ok).toBe(false);
+  });
+
+  it('supports texture attachment via base64, data URL, Uint8Array, Blob, and clearing (AC-004)', async () => {
+    const { api, revokedUrls } = createHarness();
+    const wall = api.assets.create({ name: 'Wall', color: '#8c8c8c' });
+    expect(wall.ok).toBe(true);
+    if (!wall.ok) return;
+
+    const base64 = uint8ArrayToBase64(PNG_BYTES);
+
+    const r1 = await api.assets.setTexture(wall.data.id, { fileName: 'b64.png', data: base64 });
+    expect(r1.ok).toBe(true);
+    if (!r1.ok) return;
+    expect(r1.data.hasTexture).toBe(true);
+    expect(r1.data.textureMeta?.mimeType).toBe('image/png');
+
+    const r2 = await api.assets.setTexture(wall.data.id, {
+      fileName: 'dataurl.png',
+      data: `data:image/png;base64,${base64}`
+    });
+    expect(r2.ok).toBe(true);
+
+    const r3 = await api.assets.setTexture(wall.data.id, {
+      fileName: 'bytes.png',
+      data: PNG_BYTES
+    });
+    expect(r3.ok).toBe(true);
+
+    const r4 = await api.assets.setTexture(wall.data.id, {
+      fileName: 'blob.png',
+      data: new Blob([PNG_BYTES], { type: 'image/png' })
+    });
+    expect(r4.ok).toBe(true);
+
+    const cleared = await api.assets.setTexture(wall.data.id, null);
+    expect(cleared.ok).toBe(true);
+    if (!cleared.ok) return;
+    expect(cleared.data.hasTexture).toBe(false);
+
+    // Undo restores previous texture, redo clears it again without throwing
+    expect(api.history.undo().ok).toBe(true);
+    const restored = api.assets.get(wall.data.id);
+    expect(restored.ok && restored.data.hasTexture).toBe(true);
+    expect(api.history.redo().ok).toBe(true);
+    expect(revokedUrls.length).toBeGreaterThanOrEqual(0);
+  });
+
+  it('rejects external URLs, oversized textures, invalid formats, and bad base64 (AC-005)', async () => {
+    const { api } = createHarness();
+    const wall = api.assets.create({ name: 'Wall' });
+    expect(wall.ok).toBe(true);
+    if (!wall.ok) return;
+
+    const extUrl = await api.assets.setTexture(wall.data.id, {
+      fileName: 'evil.png',
+      data: 'https://example.com/tex.png'
+    });
+    expect(extUrl.ok).toBe(false);
+    if (!extUrl.ok) expect(extUrl.error.code).toBe('INVALID_ARGUMENT');
+
+    const badFormat = await api.assets.setTexture(wall.data.id, {
+      fileName: 'bad.svg',
+      data: new TextEncoder().encode('<svg></svg>')
+    });
+    expect(badFormat.ok).toBe(false);
+    if (!badFormat.ok) expect(badFormat.error.code).toBe('TEXTURE_INVALID');
+
+    const badBase64 = await api.assets.setTexture(wall.data.id, {
+      fileName: 'bad.png',
+      data: '%%%not-base64%%%'
+    });
+    expect(badBase64.ok).toBe(false);
+    if (!badBase64.ok) expect(badBase64.error.code).toBe('TEXTURE_INVALID');
+
+    const bigBytes = new Uint8Array(MAX_TEXTURE_BYTES + 1);
+    bigBytes.set(PNG_BYTES, 0);
+    const bigRes = await api.assets.setTexture(wall.data.id, {
+      fileName: 'huge.png',
+      data: bigBytes
+    });
+    expect(bigRes.ok).toBe(false);
+    if (!bigRes.ok) expect(bigRes.error.code).toBe('TEXTURE_INVALID');
+
+    const after = api.assets.get(wall.data.id);
+    expect(after.ok && after.data.hasTexture).toBe(false);
+  });
+
+  it('forbids deleting the last remaining layer (AC-008)', () => {
+    const { api } = createHarness();
+    const layers = api.layers.list();
+    expect(layers.ok).toBe(true);
+    if (!layers.ok) return;
+    expect(layers.data).toHaveLength(1);
+
+    const del = api.layers.delete(layers.data[0]!.id);
+    expect(del.ok).toBe(false);
+    if (!del.ok) expect(del.error.code).toBe('LAST_LAYER_DELETE_FORBIDDEN');
+  });
+
+  it('supports batch primitives, hidden-layer explicit writes, filtering, and single Undo (AC-006)', () => {
+    const { api } = createHarness();
+    const ground = api.assets.create({ name: 'Ground', color: '#5ec269' });
+    const wall = api.assets.create({ name: 'Wall', color: '#8c8c8c' });
+    const hiddenLayer = api.layers.create({ name: 'Hidden Props', visible: false, select: false });
+    expect(ground.ok && wall.ok && hiddenLayer.ok).toBe(true);
+    if (!ground.ok || !wall.ok || !hiddenLayer.ok) return;
+
+    const batchRes = api.history.batch(
+      () => {
+        const floor = api.cubes.fillBox({
+          min: { x: 0, y: 0, z: 0 },
+          max: { x: 3, y: 0, z: 3 },
+          assetId: ground.data.id
+        });
+        const enclosure = api.cubes.fillHollowBox({
+          min: { x: 0, y: 1, z: 0 },
+          max: { x: 3, y: 2, z: 3 },
+          assetId: wall.data.id,
+          includeFloor: false,
+          includeCeiling: false
+        });
+        const prop = api.cubes.set({
+          layerId: hiddenLayer.data.id,
+          cubes: [{ x: 1, y: 1, z: 1, assetId: wall.data.id }]
+        });
+        return { floor, enclosure, prop };
+      },
+      { label: 'Generate Room' }
+    );
+    expect(batchRes.ok).toBe(true);
+
+    const all = api.cubes.get({ layerId: 'all' });
+    expect(all.ok).toBe(true);
+    if (!all.ok) return;
+    // 16 floor + 24 walls (12 per row * 2) + 1 hidden prop = 41
+    expect(all.data.count).toBe(41);
+
+    const filtered = api.cubes.get({
+      layerId: 'all',
+      bounds: { min: { x: 1, y: 1, z: 1 }, max: { x: 1, y: 1, z: 1 } },
+      assetId: wall.data.id
+    });
+    expect(filtered.ok && filtered.data.count).toBe(1);
+
+    // One undo reverts the entire batch
+    const undoRes = api.history.undo();
+    expect(undoRes.ok && undoRes.data.undone).toBe(true);
+    const afterUndo = api.cubes.get({ layerId: 'all' });
+    expect(afterUndo.ok && afterUndo.data.count).toBe(0);
+  });
+
+  it('enforces strict atomic validation and full batch rollback on error (AC-007)', () => {
+    const { api } = createHarness();
+    const a1 = api.assets.create({ name: 'Stone' });
+    expect(a1.ok).toBe(true);
+    if (!a1.ok) return;
+
+    const badSet = api.cubes.set({
+      cubes: [
+        { x: 0, y: 0, z: 0, assetId: a1.data.id },
+        { x: 16, y: 0, z: 0, assetId: a1.data.id }
+      ]
+    });
+    expect(badSet.ok).toBe(false);
+    if (!badSet.ok) expect(badSet.error.code).toBe('OUT_OF_BOUNDS');
+    const afterBadSet = api.cubes.get();
+    expect(afterBadSet.ok && afterBadSet.data.count).toBe(0);
+
+    const nonInt = api.cubes.set({
+      cubes: [{ x: 1.5, y: 0, z: 0, assetId: a1.data.id }]
+    });
+    expect(nonInt.ok).toBe(false);
+    if (!nonInt.ok) expect(nonInt.error.code).toBe('INVALID_ARGUMENT');
+
+    const badAsset = api.cubes.set({
+      cubes: [{ x: 0, y: 0, z: 0, assetId: 'missing-id' }]
+    });
+    expect(badAsset.ok).toBe(false);
+    if (!badAsset.ok) expect(badAsset.error.code).toBe('ASSET_NOT_FOUND');
+
+    const protoObj = JSON.parse('{"__proto__":{"polluted":true},"name":"Evil"}');
+    const protoRes = api.assets.create(protoObj);
+    expect(protoRes.ok).toBe(false);
+    if (!protoRes.ok) expect(protoRes.error.code).toBe('INVALID_ARGUMENT');
+
+    // Batch rollback when step 2 fails
+    const assetsBefore = api.assets.list();
+    expect(assetsBefore.ok).toBe(true);
+    const failedBatch = api.history.batch(() => {
+      api.assets.create({ name: 'TempAsset' });
+      api.cubes.set({ cubes: [{ x: 0, y: 0, z: 0, assetId: a1.data.id }] });
+      return api.cubes.set({ cubes: [{ x: -1, y: 0, z: 0, assetId: a1.data.id }] });
+    });
+    expect(failedBatch.ok).toBe(false);
+    if (!failedBatch.ok) expect(failedBatch.error.code).toBe('OUT_OF_BOUNDS');
+    const afterRollback = api.cubes.get();
+    expect(afterRollback.ok && afterRollback.data.count).toBe(0);
+    const assetsAfter = api.assets.list();
+    expect(assetsAfter.ok && assetsBefore.ok && assetsAfter.data.length).toBe(
+      assetsBefore.ok ? assetsBefore.data.length : -1
+    );
+
+    // Nested batch rejected
+    const nested = api.history.batch(() => api.history.batch(() => 123));
+    expect(nested.ok).toBe(false);
+    if (!nested.ok) expect(nested.error.code).toBe('INVALID_ARGUMENT');
+  });
+
+  it('handles 10,000 cubes in a single fillBox call quickly (R005:NFR-002)', () => {
+    const { api } = createHarness();
+    api.project.create({ size: { x: 64, y: 64, z: 64 }, name: 'Large' });
+    const stone = api.assets.create({ name: 'Stone' });
+    expect(stone.ok).toBe(true);
+    if (!stone.ok) return;
+
+    const start = performance.now();
+    const res = api.cubes.fillBox({
+      min: { x: 0, y: 0, z: 0 },
+      max: { x: 24, y: 15, z: 24 }, // 25 * 16 * 25 = 10,000 cells
+      assetId: stone.data.id
+    });
+    const elapsed = performance.now() - start;
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.data.changedCount).toBe(10000);
+    expect(elapsed).toBeLessThan(1000);
+  });
+
+  it('supports viewport camera control and screenshot capture, or reports unavailable (AC-009)', async () => {
+    const { api } = createHarness();
+    expect(api.viewport.getCamera().ok).toBe(false);
+    const unavail = await api.viewport.captureScreenshot();
+    expect(unavail.ok).toBe(false);
+    if (!unavail.ok) expect(unavail.error.code).toBe('VIEWPORT_UNAVAILABLE');
+
+    let camState = { position: { x: 1, y: 2, z: 3 }, target: { x: 4, y: 5, z: 6 } };
+    const adapter: ViewportApiAdapter = {
+      getCameraState: () => camState,
+      setCameraState: (next) => {
+        camState = next;
+      },
+      setCameraPreset: (preset) => {
+        camState = {
+          position: preset === 'top' ? { x: 8, y: 30, z: 8 } : { x: 20, y: 16, z: 20 },
+          target: { x: 8, y: 8, z: 8 }
+        };
+        return camState;
+      },
+      captureScreenshot: vi.fn(async () => 'data:image/png;base64,ZmFrZQ=='),
+      captureThumbnail: async () => null
+    };
+    api.setViewportAdapter(adapter);
+
+    const setRes = api.viewport.setCameraPreset('top');
+    expect(setRes.ok && setRes.data.position.y).toBe(30);
+
+    const shot = await api.viewport.captureScreenshot({ width: 256, height: 256 });
+    expect(shot.ok).toBe(true);
+    if (!shot.ok) return;
+    expect(shot.data.dataUrl.startsWith('data:image/png;base64,')).toBe(true);
+  });
+
+  it('exports/imports JSON v2 and rejects invalid/polluted JSON (AC-010)', async () => {
+    const { api } = createHarness();
+    const rock = api.assets.create({
+      name: 'Rock',
+      color: '#666666',
+      shape: 'prism',
+      rotation: { x: 0, y: 90, z: 0 }
+    });
+    expect(rock.ok).toBe(true);
+    if (!rock.ok) return;
+    api.cubes.set({ cubes: [{ x: 2, y: 0, z: 3, assetId: rock.data.id }] });
+
+    const exp = await api.io.exportJson({ includeTextures: true });
+    expect(exp.ok).toBe(true);
+    if (!exp.ok) return;
+    expect(exp.data.document.schemaVersion).toBe(2);
+
+    api.project.create({ size: { x: 4, y: 4, z: 4 }, name: 'Empty' });
+    const imp = await api.io.importJson(exp.data.json);
+    expect(imp.ok).toBe(true);
+    if (!imp.ok) return;
+    expect(imp.data.project.maxSize).toEqual({ x: 16, y: 16, z: 16 });
+    expect(imp.data.project.totalCubeCount).toBe(1);
+
+    const bad = await api.io.importJson('{"__proto__":{"x":1},"schemaVersion":2}');
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.error.code).toBe('INVALID_PROJECT_JSON');
+
+    const emptyGlb = await api.io.exportGlb({ format: 'base64' });
+    expect(emptyGlb.ok).toBe(true);
+    if (!emptyGlb.ok) return;
+    expect(emptyGlb.data.format).toBe('base64');
+    expect(emptyGlb.data.byteLength).toBeGreaterThan(0);
+  });
+
+  it('supports OPFS save/list/load/delete and rejects invalid or unavailable calls (AC-011)', async () => {
+    const { api } = createHarness({ opfsAvailable: true });
+    const saved = await api.opfs.saveProject({ name: 'SavedMap', id: 'proj-alpha_1' });
+    expect(saved.ok).toBe(true);
+    if (!saved.ok) return;
+    expect(saved.data.id).toBe('proj-alpha_1');
+
+    const list = await api.opfs.listProjects();
+    expect(list.ok).toBe(true);
+    if (!list.ok) return;
+    expect(list.data.map((p) => p.id)).toEqual(['proj-alpha_1']);
+
+    api.project.create({ size: { x: 8, y: 8, z: 8 }, name: 'Other' });
+    const loaded = await api.opfs.loadProject({ projectId: 'proj-alpha_1' });
+    expect(loaded.ok).toBe(true);
+    if (!loaded.ok) return;
+    expect(loaded.data.projectName).toBe('SavedMap');
+
+    const badId = await api.opfs.loadProject({ projectId: '../evil' });
+    expect(badId.ok).toBe(false);
+    if (!badId.ok) expect(badId.error.code).toBe('INVALID_ARGUMENT');
+
+    const missing = await api.opfs.loadProject({ projectId: 'does-not-exist' });
+    expect(missing.ok).toBe(false);
+    if (!missing.ok) expect(missing.error.code).toBe('PROJECT_NOT_FOUND');
+
+    const deleted = await api.opfs.deleteProject({ projectId: 'proj-alpha_1' });
+    expect(deleted.ok).toBe(true);
+    const infoAfterDelete = api.project.getInfo();
+    expect(infoAfterDelete.ok && infoAfterDelete.data.projectId).toBeNull();
+
+    const unavail = createHarness({ opfsAvailable: false });
+    const listUnavail = await unavail.api.opfs.listProjects();
+    expect(listUnavail.ok).toBe(false);
+    if (!listUnavail.ok) expect(listUnavail.error.code).toBe('OPFS_UNAVAILABLE');
+  });
+
+  it('exposes and cleans up window.cubeEdit safely under React StrictMode', () => {
+    const { unmount } = render(
+      <StrictMode>
+        <EditorProvider>
+          <div />
+        </EditorProvider>
+      </StrictMode>
+    );
+    expect(window.cubeEdit).toBeDefined();
+    expect(window.cubeEdit?.getCapabilities().ok).toBe(true);
+    unmount();
+    expect(window.cubeEdit).toBeUndefined();
+  });
+
+  it('returns AI usage guides for overview and every topic without mutating state (AC-012 / CHG-0009)', () => {
+    const { api, store } = createHarness();
+    const before = store.getSnapshot();
+
+    const overview = api.getGuide();
+    expect(overview.ok).toBe(true);
+    if (!overview.ok) return;
+    expect(overview.data.topic).toBe('overview');
+    expect(overview.data.availableTopics).toEqual([...API_GUIDE_TOPICS]);
+    expect(overview.data.markdown).toContain('Y-up right-handed');
+    expect(overview.data.markdown).toContain('history.batch');
+    expect(overview.data.examples.length).toBeGreaterThan(0);
+
+    for (const topic of API_GUIDE_TOPICS) {
+      const res = api.getGuide(topic);
+      expect(res.ok).toBe(true);
+      if (!res.ok) continue;
+      expect(res.data.topic).toBe(topic);
+      expect(res.data.title.length).toBeGreaterThan(0);
+      expect(res.data.markdown.length).toBeGreaterThan(0);
+      // Confirm pure JSON serializability
+      expect(() => JSON.stringify(res)).not.toThrow();
+    }
+
+    const invalid = api.getGuide('unknown-topic' as GuideTopic);
+    expect(invalid.ok).toBe(false);
+    if (!invalid.ok) {
+      expect(invalid.error.code).toBe('INVALID_ARGUMENT');
+      expect(invalid.error.details?.availableTopics).toEqual([...API_GUIDE_TOPICS]);
+    }
+
+    expect(store.getSnapshot()).toBe(before);
+  });
+});

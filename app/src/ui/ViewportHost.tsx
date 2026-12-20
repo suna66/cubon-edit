@@ -12,7 +12,7 @@ export function ViewportHost({
 }: {
   readonly thumbnailCaptureRef?: MutableRefObject<(() => Promise<Blob | null>) | null>;
 } = {}) {
-  const { dict, store, gridController, toolEngine } = useEditorServices();
+  const { dict, store, gridController, toolEngine, editorApi } = useEditorServices();
   const snapshot = useEditorSnapshot();
   const showToast = useShowToast();
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -34,6 +34,7 @@ export function ViewportHost({
 
     const viewport = new ThreeViewport(container, toolEngine, dict);
     void viewport.mount();
+    editorApi.setViewportAdapter(viewport);
     if (thumbnailCaptureRef) {
       thumbnailCaptureRef.current = () => viewport.captureThumbnail();
     }
@@ -141,6 +142,7 @@ export function ViewportHost({
     });
 
     return () => {
+      editorApi.setViewportAdapter(null);
       if (thumbnailCaptureRef) {
         thumbnailCaptureRef.current = null;
       }
@@ -148,7 +150,7 @@ export function ViewportHost({
       unsubGrid();
       viewport.dispose();
     };
-  }, [dict, gridController, store, thumbnailCaptureRef, toolEngine]);
+  }, [dict, editorApi, gridController, store, thumbnailCaptureRef, toolEngine]);
 
   return (
     <main className="relative min-w-0 min-h-0 bg-[#1b1e24] overflow-hidden">

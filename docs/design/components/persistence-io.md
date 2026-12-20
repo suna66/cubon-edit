@@ -1,7 +1,7 @@
 # コンポーネント設計: 永続化・エクスポート／インポート (Persistence & Export/Import)
 
 ## DES-COMP-006 OPFS リポジトリ・JSON コーデック・glb エクスポータ
-Requirement IDs or labels: `R002:FR-001`, `R002:FR-002`, `R002:FR-003`, `R002:FR-004`, `R002:FR-005`, `R002:FR-006`, `R002:FR-007`, `R002:FR-008`, `R002:NFR-001`, `R002:NFR-002`, `R002:NFR-003`, `R002:NFR-004`, `R003:FR-005`, `R003:NFR-002`, `R004:FR-005`, `R004:NFR-002`
+Requirement IDs or labels: `R002:FR-001`, `R002:FR-002`, `R002:FR-003`, `R002:FR-004`, `R002:FR-005`, `R002:FR-006`, `R002:FR-007`, `R002:FR-008`, `R002:NFR-001`, `R002:NFR-002`, `R002:NFR-003`, `R002:NFR-004`, `R003:FR-005`, `R003:NFR-002`, `R004:FR-005`, `R004:NFR-002`, `R005:FR-010`, `R005:NFR-003`, `R005:NFR-004`
 
 ### Responsibilities
 - **`OpfsProjectRepository`**: OPFS（Origin Private File System）を用いたプロジェクト単位ディレクトリの保存・一覧取得・ロード・完全削除、および OPFS 利用可否判定（`schemaVersion: 2` 保存、読込時は `v1` も `Layer 1` へ自動変換、および `shape` / `rotation` 後方互換復元）。
@@ -157,3 +157,6 @@ sequenceDiagram
 - OPFS クォータ超過（`QuotaExceededError`）時は、エラー通知を表示し既存の保存状態・編集中メモリ状態を維持する。
 - `ProjectJsonCodec` でインポートが途中失敗した場合、途中までデコードした `TextureRef` の参照カウントを確実に解放し `ObjectURL` リークを防ぐ。
 - `GlbExporter` でテクスチャ付きアセットを出力する際、テクスチャ読み込みに失敗した場合は一時リソースをすべて `dispose()` したうえで `EXPORT_FAILED` を返す。
+- **`EditorApi` (`DES-COMP-007`) からの直接利用契約 (`R005:FR-010`, `R005:NFR-003`)**:
+  - `ProjectJsonCodec`・`GlbExporter`・`OpfsProjectRepository` は UI ダウンロードヘルパや確認ダイアログへ依存せず、操作 API からも直接呼び出せる純粋な入出力契約を維持する。
+  - `OpfsProjectRepository` は `SAFE_PROJECT_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/` による `projectId` 検証を必須とし、API 経由のパストラバーサル入力（例: `../evil`）を拒否する。OPFS 非対応環境では `isAvailable() === false` を返し、`EditorApi` 側で `OPFS_UNAVAILABLE` を返却する。

@@ -26,13 +26,15 @@
 | [components/editor-core.md](components/editor-core.md) | `DES-COMP-001`, `DES-COMP-002`, `DES-COMP-003` | 状態/履歴ストア（`isDirty` 含む）、描画ツールアルゴリズム、グリッド制御・入力ディスパッチ |
 | [components/three-viewport.md](components/three-viewport.md) | `DES-COMP-004` | Three.js WebGPU シーン、立体3Dグリッド、レイキャスト、マテリアル共有、`64×64` サムネイル取得 |
 | [components/ui-layout.md](components/ui-layout.md) | `DES-COMP-005` | React + Tailwind CSS / daisyUI 4領域UI（`Home`/`Save`/`Export`・プロジェクト一覧・各種モーダル・タイトル同期）、英語UI辞書 |
-| [components/persistence-io.md](components/persistence-io.md) | `DES-COMP-006` | OPFS プロジェクトリポジトリ、JSON v1 コーデック（検証/Base64）、glb エクスポータ（メッシュ結合/`extras`） |
+| [components/persistence-io.md](components/persistence-io.md) | `DES-COMP-006` | OPFS プロジェクトリポジトリ、JSON v2 コーデック（検証/Base64）、glb エクスポータ（メッシュ結合/`extras`） |
+| [components/editor-api.md](components/editor-api.md) | `DES-COMP-007` | AI・自動化向け操作 API ファサード（`window.cubeEdit`、厳格検証、形状プリミティブ、`batch` トランザクション、視覚確認・IO/OPFS） |
 | [decisions/ADR-0001-tech-stack-and-state-architecture.md](decisions/ADR-0001-tech-stack-and-state-architecture.md) | `ADR-0001` | 純粋TSドメインコア＋コマンドパターン採用の判断（UI層選定は `ADR-0003` へ継承更新） |
 | [decisions/ADR-0002-threejs-rendering-and-material-sharing.md](decisions/ADR-0002-threejs-rendering-and-material-sharing.md) | `ADR-0002` | マテリアル共有・メッシュ管理および半透明描画順対策の判断 |
 | [decisions/ADR-0003-react-ui-with-standalone-threejs.md](decisions/ADR-0003-react-ui-with-standalone-threejs.md) | `ADR-0003` | React + Tailwind CSS / daisyUI とスタンドアロン Three.js (WebGPU) 組み合わせの判断 |
 | [decisions/ADR-0004-opfs-storage-and-export-pipeline.md](decisions/ADR-0004-opfs-storage-and-export-pipeline.md) | `ADR-0004` | OPFS ディレクトリ分離保存、JSON v1 厳格検証、アセット単位結合 glb 出力の判断 |
 | [decisions/ADR-0005-layer-model-and-schema-v2.md](decisions/ADR-0005-layer-model-and-schema-v2.md) | `ADR-0005` | レイヤー別配置マップ、2バリアントマテリアル共有、`schemaVersion: 2` 互換方針の判断 |
 | [decisions/ADR-0006-asset-shape-geometry-and-rotation.md](decisions/ADR-0006-asset-shape-geometry-and-rotation.md) | `ADR-0006` | アセット単位の形状/90度回転保持、共有フラット法線三角柱ジオメトリ、`schemaVersion: 2` 後方互換拡張の判断 |
+| [decisions/ADR-0007-window-editor-api-and-batch-transactions.md](decisions/ADR-0007-window-editor-api-and-batch-transactions.md) | `ADR-0007` | 本番常時公開 `window.cubeEdit`・純粋 JSON 契約・DI ファサード分離・`CompositeCommand` トランザクションの判断 |
 | [history/CHG-0001-initial-design.md](history/CHG-0001-initial-design.md) | `CHG-0001` | 初期設計作成履歴 |
 | [history/CHG-0002-webgpu-and-react-daisyui.md](history/CHG-0002-webgpu-and-react-daisyui.md) | `CHG-0002` | WebGPUレンダラ・React + Tailwind CSS / daisyUI 採用・立体グリッド/ツール挙動反映の設計変更履歴 |
 | [history/CHG-0003-cube-asset-keys.md](history/CHG-0003-cube-asset-keys.md) | `CHG-0003` | キューブアセットのカスタムプロパティ `key0`〜`key5` 追加の設計変更履歴 |
@@ -40,6 +42,8 @@
 | [history/CHG-0005-collapsible-property-panel.md](history/CHG-0005-collapsible-property-panel.md) | `CHG-0005` | 右側プロパティエリアの折りたたみ／再展開（右端スリムレール化）の設計変更履歴 |
 | [history/CHG-0006-layered-editing.md](history/CHG-0006-layered-editing.md) | `CHG-0006` | レイヤー重ね描き・非アクティブ透過表示・タブUI・`Slice` 改称・`schemaVersion: 2` の設計変更履歴 |
 | [history/CHG-0007-asset-duplicate-and-prism.md](history/CHG-0007-asset-duplicate-and-prism.md) | `CHG-0007` | アセット複製機能・三角柱アセット（底面 `1:1:√2`・高さ `1`）・X/Y/Z 90度回転の設計変更履歴 |
+| [history/CHG-0008-editor-operation-api.md](history/CHG-0008-editor-operation-api.md) | `CHG-0008` | AI 向け操作 API（`window.cubeEdit`）・形状プリミティブ・`batch`・視覚確認・IO/OPFS API 追加の設計変更履歴 |
+| [history/CHG-0009-editor-api-guide.md](history/CHG-0009-editor-api-guide.md) | `CHG-0009` | AI 向け API 利用ガイド取得 API（`window.cubeEdit.getGuide`）追加の設計変更履歴 |
 
 ## 要件トレーサビリティ表
 | Requirement ID or label | Design ID | Design file | Notes |
@@ -98,3 +102,19 @@
 | R004:NFR-002 (旧 v1/v2 後方互換・不正 JSON 拒否) | DES-DATA-004, DES-COMP-006 | [data/project-model.md](data/project-model.md), [components/persistence-io.md](components/persistence-io.md) | `undefined` のみ既定値補完、不正 `shape`/`rotation` は `INVALID_ASSET` 拒否 |
 | R004:NFR-003 (複製・削除・Undo 時のテクスチャ参照カウント安全性) | DES-DATA-002, DES-COMP-001 | [data/project-model.md](data/project-model.md), [components/editor-core.md](components/editor-core.md) | `DuplicateAssetCommand` における `retain`/`release` 対称管理 |
 | R004:NFR-004 (追加 UI ラベルの英語表記統一) | DES-COMP-005 | [components/ui-layout.md](components/ui-layout.md) | `Duplicate`, `Shape`, `Cube`, `Prism`, `Rotation`, `X`/`Y`/`Z` |
+| R005:FR-001 (操作 API 公開エントリポイント・自己発見) | DES-ARCH-001, DES-COMP-005, DES-COMP-007 | [architecture.md](architecture.md), [components/ui-layout.md](components/ui-layout.md), [components/editor-api.md](components/editor-api.md) | 本番常時公開 `window.cubeEdit`、`getCapabilities()`、純粋 JSON 契約 |
+| R005:FR-002 (構造化レスポンス・エラー契約) | DES-COMP-007 | [components/editor-api.md](components/editor-api.md) | `ApiResult<T>` 統一応答、未捕捉例外防止、`ApiErrorCode` 体系 |
+| R005:FR-003 (プロジェクト・状態参照 API) | DES-COMP-001, DES-COMP-007 | [components/editor-core.md](components/editor-core.md), [components/editor-api.md](components/editor-api.md) | `project.getInfo`, `assets.list/get`, `layers.list`, `cubes.get` (`bounds`/`layerId`/`assetId`) |
+| R005:FR-004 (プロジェクト制御・履歴 API) | DES-COMP-001, DES-COMP-007 | [components/editor-core.md](components/editor-core.md), [components/editor-api.md](components/editor-api.md) | 確認ダイアログなしの `project.create`、`history.undo` / `redo` |
+| R005:FR-005 (アセット管理・任意テクスチャ貼付 API) | DES-COMP-001, DES-COMP-007 | [components/editor-core.md](components/editor-core.md), [components/editor-api.md](components/editor-api.md) | `addAssetWithOptions`、Base64/DataURL/`Uint8Array`/`Blob` テクスチャ貼付・解除（外部 URL 禁止） |
+| R005:FR-006 (レイヤー管理 API) | DES-COMP-001, DES-COMP-007 | [components/editor-core.md](components/editor-core.md), [components/editor-api.md](components/editor-api.md) | レイヤー CRUD・並び替え・アクティブ切替・透過切替・最後の 1 件削除拒否 |
+| R005:FR-007 (ボクセル一括編集・形状プリミティブ API) | DES-COMP-001, DES-COMP-007 | [components/editor-core.md](components/editor-core.md), [components/editor-api.md](components/editor-api.md) | `set`/`remove`/`fillBox`/`fillHollowBox`/`clearBox`/`clearLayer`、厳格アトミック検証、非表示レイヤー明示書込 |
+| R005:FR-008 (バッチ／トランザクション Undo グルーピング) | DES-COMP-001, DES-COMP-007 | [components/editor-core.md](components/editor-core.md), [components/editor-api.md](components/editor-api.md) | `CompositeCommand`、`history.batch`（1 Undo 集約・途中失敗時全ロールバック） |
+| R005:FR-009 (ビューポート制御・スクリーンショット API) | DES-COMP-004, DES-COMP-007 | [components/three-viewport.md](components/three-viewport.md), [components/editor-api.md](components/editor-api.md) | カメラ位置・プリセット視点切替、最新フレーム描画 PNG Data URL 取得（`64..2048` px） |
+| R005:FR-010 (JSON / GLB / OPFS 入出力 API) | DES-COMP-006, DES-COMP-007 | [components/persistence-io.md](components/persistence-io.md), [components/editor-api.md](components/editor-api.md) | ダイアログ非経由 JSON/GLB 入出力、OPFS 一覧・保存・読込・削除 |
+| R005:FR-011 (AI 向け API 利用ガイド取得 API) | DES-COMP-007 | [components/editor-api.md](components/editor-api.md) | `window.cubeEdit.getGuide(topic?)`、座標系・ワークフロー・トピック別例・不正 topic エラー |
+| R005:NFR-001 (UI・3D ビューポート即時同期と一貫性) | DES-ARCH-001, DES-COMP-001, DES-COMP-004, DES-COMP-005, DES-COMP-007 | [architecture.md](architecture.md), [components/editor-core.md](components/editor-core.md), [components/three-viewport.md](components/three-viewport.md), [components/ui-layout.md](components/ui-layout.md), [components/editor-api.md](components/editor-api.md) | `EditorStore` 単一ソース経由の差分イベント同期 |
+| R005:NFR-002 (大量ボクセル一括配置の性能) | DES-COMP-001, DES-COMP-007 | [components/editor-core.md](components/editor-core.md), [components/editor-api.md](components/editor-api.md) | 10,000 セル一括配置を単一 `BatchCubeChangeCommand` で差分更新 |
+| R005:NFR-003 (セキュリティ・入力検証境界) | DES-COMP-006, DES-COMP-007 | [components/persistence-io.md](components/persistence-io.md), [components/editor-api.md](components/editor-api.md) | 外部 URL 禁止、5MB/マジックバイト検証、`SAFE_PROJECT_ID_RE`、プロトタイプ汚染防御 |
+| R005:NFR-004 (リソース・メモリ安全性) | DES-COMP-001, DES-COMP-006, DES-COMP-007 | [components/editor-core.md](components/editor-core.md), [components/persistence-io.md](components/persistence-io.md), [components/editor-api.md](components/editor-api.md) | `TextureAssetManager` 参照カウント対称性、一時サムネイル URL 解放 |
+| R005:NFR-005 (AI 可用性・自己記述性・将来拡張性) | DES-ARCH-001, DES-COMP-007 | [architecture.md](architecture.md), [components/editor-api.md](components/editor-api.md) | 英語統一命名、決定的応答、将来 MCP/ブリッジ接続可能な純粋 JSON 契約 |

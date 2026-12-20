@@ -95,15 +95,18 @@ export class AddAssetCommand implements EditorCommand {
   readonly label = 'Add Cube Asset';
   private readonly assetSnapshot: CubeAsset;
   private readonly prevSelectedAssetId: AssetId | null;
+  private readonly selectAfter: boolean;
   private readonly textureManager: TextureAssetManager;
 
   constructor(
     asset: CubeAsset,
     prevSelectedAssetId: AssetId | null,
-    textureManager: TextureAssetManager
+    textureManager: TextureAssetManager,
+    selectAfter: boolean = true
   ) {
     this.assetSnapshot = cloneCubeAsset(asset);
     this.prevSelectedAssetId = prevSelectedAssetId;
+    this.selectAfter = selectAfter;
     this.textureManager = textureManager;
     this.textureManager.retain(this.assetSnapshot.texture);
   }
@@ -118,7 +121,7 @@ export class AddAssetCommand implements EditorCommand {
       assetsChanged: true,
       materialChangedAssetIds: [asset.id],
       removedAssetIds: [],
-      selectedAssetId: asset.id
+      selectedAssetId: this.selectAfter ? asset.id : this.prevSelectedAssetId
     };
   }
 
@@ -386,10 +389,12 @@ export class AddLayerCommand implements EditorCommand {
   readonly label = 'Add Layer';
   private readonly layerSnapshot: CubeLayer;
   private readonly prevActiveLayerId: LayerId;
+  private readonly selectAfter: boolean;
 
-  constructor(layer: CubeLayer, prevActiveLayerId: LayerId) {
+  constructor(layer: CubeLayer, prevActiveLayerId: LayerId, selectAfter: boolean = true) {
     this.layerSnapshot = { ...layer };
     this.prevActiveLayerId = prevActiveLayerId;
+    this.selectAfter = selectAfter;
   }
 
   execute(project: ProjectData): CommandDiff {
@@ -404,7 +409,7 @@ export class AddLayerCommand implements EditorCommand {
       layersChanged: true,
       materialChangedAssetIds: [],
       removedAssetIds: [],
-      activeLayerId: this.layerSnapshot.id
+      activeLayerId: this.selectAfter ? this.layerSnapshot.id : this.prevActiveLayerId
     };
   }
 
@@ -615,6 +620,128 @@ export class ReorderLayerCommand implements EditorCommand {
     const [removed] = project.layerOrder.splice(from, 1);
     if (removed) {
       project.layerOrder.splice(to, 0, removed);
+    }
+  }
+}
+
+export class CompositeCommand implements EditorCommand {
+  readonly label: string;
+  private readonly commands: readonly EditorCommand[];
+
+  constructor(label: string, commands: readonly EditorCommand[]) {
+    this.label = label;
+    this.commands = [...commands];
+  }
+
+  execute(project: ProjectData): CommandDiff {
+    const cubeDiffs: CubeDiff[] = [];
+    let assetsChanged = false;
+    let layersChanged = false;
+    const materialChangedAssetIds = new Set<AssetId>();
+    const geometryChangedAssetIds = new Set<AssetId>();
+    const removedAssetIds = new Set<AssetId>();
+    const removedLayerIds = new Set<LayerId>();
+    let selectedAssetId: AssetId | null | undefined;
+    let activeLayerId: LayerId | undefined;
+
+    for (const cmd of this.commands) {
+      const diff = cmd.execute(project);
+      cubeDiffs.push(...diff.cubeDiffs);
+      assetsChanged = assetsChanged || diff.assetsChanged;
+      layersChanged = layersChanged || Boolean(diff.layersChanged);
+      for (const id of diff.materialChangedAssetIds) {
+        materialChangedAssetIds.add(id);
+      }
+      if (diff.geometryChangedAssetIds) {
+        for (const id of diff.geometryChangedAssetIds) {
+          geometryChangedAssetIds.add(id);
+        }
+      }
+      for (const id of diff.removedAssetIds) {
+        removedAssetIds.add(id);
+      }
+      if (diff.removedLayerIds) {
+        for (const id of diff.removedLayerIds) {
+          removedLayerIds.add(id);
+        }
+      }
+      if (diff.selectedAssetId !== undefined) {
+        selectedAssetId = diff.selectedAssetId;
+      }
+      if (diff.activeLayerId !== undefined) {
+        activeLayerId = diff.activeLayerId;
+      }
+    }
+
+    return {
+      cubeDiffs,
+      assetsChanged,
+      layersChanged,
+      materialChangedAssetIds: Array.from(materialChangedAssetIds),
+      geometryChangedAssetIds: Array.from(geometryChangedAssetIds),
+      removedAssetIds: Array.from(removedAssetIds),
+      removedLayerIds: Array.from(removedLayerIds),
+      selectedAssetId,
+      activeLayerId
+    };
+  }
+
+  undo(project: ProjectData): CommandDiff {
+    const cubeDiffs: CubeDiff[] = [];
+    let assetsChanged = false;
+    let layersChanged = false;
+    const materialChangedAssetIds = new Set<AssetId>();
+    const geometryChangedAssetIds = new Set<AssetId>();
+    const removedAssetIds = new Set<AssetId>();
+    const removedLayerIds = new Set<LayerId>();
+    let selectedAssetId: AssetId | null | undefined;
+    let activeLayerId: LayerId | undefined;
+
+    for (let i = this.commands.length - 1; i >= 0; i -= 1) {
+      const diff = this.commands[i]!.undo(project);
+      cubeDiffs.push(...diff.cubeDiffs);
+      assetsChanged = assetsChanged || diff.assetsChanged;
+      layersChanged = layersChanged || Boolean(diff.layersChanged);
+      for (const id of diff.materialChangedAssetIds) {
+        materialChangedAssetIds.add(id);
+      }
+      if (diff.geometryChangedAssetIds) {
+        for (const id of diff.geometryChangedAssetIds) {
+          geometryChangedAssetIds.add(id);
+        }
+      }
+      for (const id of diff.removedAssetIds) {
+        removedAssetIds.add(id);
+      }
+      if (diff.removedLayerIds) {
+        for (const id of diff.removedLayerIds) {
+          removedLayerIds.add(id);
+        }
+      }
+      if (diff.selectedAssetId !== undefined) {
+        selectedAssetId = diff.selectedAssetId;
+      }
+      if (diff.activeLayerId !== undefined) {
+        activeLayerId = diff.activeLayerId;
+      }
+    }
+
+    return {
+      cubeDiffs,
+      assetsChanged,
+      layersChanged,
+      materialChangedAssetIds: Array.from(materialChangedAssetIds),
+      geometryChangedAssetIds: Array.from(geometryChangedAssetIds),
+      removedAssetIds: Array.from(removedAssetIds),
+      removedLayerIds: Array.from(removedLayerIds),
+      selectedAssetId,
+      activeLayerId
+    };
+  }
+
+  dispose(): void {
+    for (const cmd of this.commands) {
+      cmd.dispose?.();
     }
   }
 }
