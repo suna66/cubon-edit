@@ -1,11 +1,11 @@
 # システム設計 (System Design)
 
 ## Scope
-- **対象範囲**: ブラウザ上で動作する3Dキューブレベルエディタ「cube-edit」のクライアントアプリケーション全体（ドメイン状態管理、レイヤー重ね描き管理、編集アルゴリズム、WebGPU/WebGL2 3Dビューポート描画、React + Tailwind CSS + daisyUI 4領域UI、入力制御、OPFS プロジェクト永続化、JSON Export/Import、および glb Export）。
-- **対象外**: バックエンドAPI、認証・認可、クラウド同期、glb インポート、テクスチャエフェクト処理、多言語切替UI（初回は英語固定）。
+- **対象範囲**: ブラウザ上で動作する3Dキューブレベルエディタ「cube-edit」のクライアントアプリケーション全体（ドメイン状態管理、レイヤー重ね描き管理、編集アルゴリズム、WebGPU/WebGL2 3Dビューポート描画、React + Tailwind CSS + daisyUI 4領域UI、入力制御、OPFS プロジェクト永続化、JSON Export/Import、glb Export、および AI・自動化向け操作 API `window.cubeEdit`）。
+- **対象外**: バックエンドAPI、認証・認可、クラウド同期、glb インポート、テクスチャエフェクト処理、多言語切替UI（初回は英語固定）、専用 MCP サーバー／ローカルブリッジプロセスの同梱。
 
 ## DES-ARCH-001 Overall architecture
-- **対応要件**: `FR-002`, `FR-003`, `FR-014`, `NFR-001`, `NFR-003`, `NFR-004`, `R002:FR-001`〜`FR-010`, `R002:NFR-001`〜`NFR-004`, `R003:FR-001`〜`FR-007`, `R003:NFR-001`〜`NFR-003`, `R004:FR-001`〜`FR-006`, `R004:NFR-001`〜`NFR-004`
+- **対応要件**: `FR-002`, `FR-003`, `FR-014`, `NFR-001`, `NFR-003`, `NFR-004`, `R002:FR-001`〜`FR-010`, `R002:NFR-001`〜`NFR-004`, `R003:FR-001`〜`FR-007`, `R003:NFR-001`〜`NFR-003`, `R004:FR-001`〜`FR-006`, `R004:NFR-001`〜`NFR-004`, `R005:FR-001`〜`FR-010`, `R005:NFR-001`〜`NFR-005`
 - **目的**: Three.js (`WebGPURenderer`) の描画詳細・React UI・編集ドメインロジック・OPFS 永続化および JSON/glb 入出力パイプラインを疎結合に分離し、60fpsの操作性を維持しつつデータ保全性と拡張性に耐える構造を定義する。
 
 ### レイヤ構成と依存方向
@@ -35,10 +35,14 @@ flowchart TB
         GlbExp["GlbExporter (Shape/Rotation Merged Meshes & extras)"]
     end
 
+    subgraph API["Automation / External API Layer (DES-COMP-007)"]
+        GlobalApi["window.cubeEdit (EditorApi Facade, Validation, Primitives, Batch)"]
+    end
+
     subgraph Core["Application & Domain Layer (DES-COMP-001..003)"]
         Input["InputDispatcher (Shortcuts, Pointer State)"]
         Tools["ToolEngine (Brush, Bucket, Eraser, Pick)"]
-        Store["EditorStore & CommandHistory (Undo/Redo, isDirty)"]
+        Store["EditorStore & CommandHistory (Undo/Redo, CompositeCommand, isDirty)"]
         GridCtrl["GridController (XZ/XY/YZ, j/k offset)"]
     end
 
@@ -51,6 +55,12 @@ flowchart TB
     UI --> GridCtrl
     UI --> TexMgr
     UI --> IO
+    UI --> GlobalApi
+    GlobalApi --> Store
+    GlobalApi --> GridCtrl
+    GlobalApi --> TexMgr
+    GlobalApi --> IO
+    GlobalApi --> Renderer
     Host --> Renderer
     IO --> Project
     IO --> TexMgr
@@ -71,8 +81,9 @@ flowchart TB
 1. **React + Tailwind CSS / daisyUI Layer** (`DES-COMP-005`): 画面4領域のUI（ヘッダ `Home`/`Save`/`Export`・左パネル・右パネル・プロジェクト一覧/保存/エクスポート/破棄確認モーダル・トースト）および中央ビューポート用 `ViewportHost` を担当し、ダークテーマ固定（`daisyUI`）で描画する。現在プロジェクト名を `document.title`（`cubon - {プロジェクト名}`）へ同期する。
 2. **Standalone Three.js Viewport Layer** (`DES-COMP-004`): `ViewportHost` の Ref コンテナ上にマウントされる独立した Three.js エンジン。`WebGPURenderer`（非対応環境では自動的に WebGL2 バックエンドへフォールバック）による描画・カメラ操作・レイキャスト交差判定・`64×64` サムネイルキャプチャを担い、ドメインイベントを購読してシーンを差分更新する。
 3. **Persistence & Export/Import Layer** (`DES-COMP-006`): OPFS を用いたプロジェクト単位ディレクトリ永続化（`OpfsProjectRepository`）、`schemaVersion: 2`（`v1` 自動変換および `shape`/`rotation` 後方互換）の厳格検証付き JSON 入出力（`ProjectJsonCodec`）、および Three.js `GLTFExporter` と共有 `GeometryFactory` による形状・回転適用済みアセット単位結合 glb 出力（`GlbExporter`）を担う（`ADR-0004`, `ADR-0005`, `ADR-0006`）。
-4. **Application & Domain Layer** (`DES-COMP-001`〜`DES-COMP-003`): React や Three.js、OPFS から独立した純粋 TypeScript モジュール群。ツール計算（連続補間・BFS塗りつぶし）、Undo/Redo コマンド実行、`isDirty` 状態管理、グリッド軸・境界管理、ポインタ/キーボード入力調停を行う。
-5. **Data Model** (`DES-DATA-001`〜`DES-DATA-004`): 純粋なシリアライズ可能データ構造（`ProjectState`, `ProjectMetadata`, `CubeAsset`, `PlacedCube` マップ、永続化／JSON／glb スキーマ）および画像ファイル検証・バイナリ/ObjectURL メモリ管理（`TextureAssetManager`）を保持する。
+4. **Automation / External API Layer** (`DES-COMP-007`): 本番ビルドを含め常時 `window.cubeEdit` として公開される操作 API ファサード（`EditorApi`, `ADR-0007`）。厳格入力検証、高レベル形状プリミティブ、`history.batch` トランザクション、カメラ制御／スクリーンショット取得、およびダイアログ非経由の JSON / GLB / OPFS 入出力を統一 `ApiResult<T>` 契約で提供する。将来の MCP／ブリッジ層からもそのまま接続可能。
+5. **Application & Domain Layer** (`DES-COMP-001`〜`DES-COMP-003`): React や Three.js、OPFS から独立した純粋 TypeScript モジュール群。ツール計算（連続補間・BFS塗りつぶし）、Undo/Redo コマンド実行（`CompositeCommand` 含む）、`isDirty` 状態管理、グリッド軸・境界管理、ポインタ/キーボード入力調停を行う。
+6. **Data Model** (`DES-DATA-001`〜`DES-DATA-004`): 純粋なシリアライズ可能データ構造（`ProjectState`, `ProjectMetadata`, `CubeAsset`, `PlacedCube` マップ、永続化／JSON／glb スキーマ）および画像ファイル検証・バイナリ/ObjectURL メモリ管理（`TextureAssetManager`）を保持する。
 
 ### 外部依存とブラウザ実行境界
 - **ランタイム依存**: `react`, `react-dom`, `three`（`three/webgpu` エントリによる WebGPU / WebGL2 バックエンド描画・数学ユーティリティ・テクスチャローダ、および `GLTFExporter` / ジオメトリ結合ユーティリティ）。`React Three Fiber` は採用しない。

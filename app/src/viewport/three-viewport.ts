@@ -1,5 +1,10 @@
 import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import type {
+  CameraPreset,
+  CameraState,
+  ViewportApiAdapter
+} from '../core/editor-api.ts';
 import type { LayerCubeHit, ToolEngine } from '../core/tool-engine.ts';
 import { EN_DICTIONARY, type UIDictionary } from '../i18n/en.ts';
 import {
@@ -48,7 +53,7 @@ export function snapAxisCoord(val: number, maxVal: number): number | null {
  * Manages the Three.js WebGPU scene (with automatic WebGL2 fallback), active 3D grid slice,
  * raycasting separation, OrbitControls, and instanced cube rendering (DES-COMP-004).
  */
-export class ThreeViewport {
+export class ThreeViewport implements ViewportApiAdapter {
   private readonly container: HTMLElement;
   private readonly toolEngine: ToolEngine;
   private readonly dict: UIDictionary;
@@ -685,6 +690,147 @@ export class ThreeViewport {
       }
       this.hoverMesh.visible = prevHoverVisible;
       // Re-render normal viewport overlay immediately so the user sees no flicker
+      if (!this.disposed && this.renderer) {
+        this.renderFrame();
+      }
+    }
+  }
+
+  getCameraState(): CameraState {
+    const target =
+      this.controls?.target ??
+      new THREE.Vector3(
+        this.currentMaxSize.x / 2,
+        this.currentMaxSize.y / 2,
+        this.currentMaxSize.z / 2
+      );
+    return {
+      position: { x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z },
+      target: { x: target.x, y: target.y, z: target.z }
+    };
+  }
+
+  setCameraState(state: CameraState): void {
+    this.camera.position.set(state.position.x, state.position.y, state.position.z);
+    if (this.controls) {
+      this.controls.target.set(state.target.x, state.target.y, state.target.z);
+      this.controls.update();
+    } else {
+      this.camera.lookAt(state.target.x, state.target.y, state.target.z);
+    }
+    this.camera.updateMatrixWorld();
+    if (!this.disposed && this.renderer) {
+      this.renderFrame();
+    }
+  }
+
+  setCameraPreset(preset: CameraPreset): CameraState {
+    const cx = this.currentMaxSize.x / 2;
+    const cy = this.currentMaxSize.y / 2;
+    const cz = this.currentMaxSize.z / 2;
+    const d = Math.max(this.currentMaxSize.x, this.currentMaxSize.y, this.currentMaxSize.z, 4);
+    const target = { x: cx, y: cy, z: cz };
+
+    let position: { x: number; y: number; z: number };
+    switch (preset) {
+      case 'isometric':
+        position = { x: cx + d * 1.1, y: cy + d * 0.9, z: cz + d * 1.25 };
+        break;
+      case 'front':
+        position = { x: cx, y: cy + d * 0.15, z: cz + d * 1.8 };
+        break;
+      case 'back':
+        position = { x: cx, y: cy + d * 0.15, z: cz - d * 1.8 };
+        break;
+      case 'left':
+        position = { x: cx - d * 1.8, y: cy + d * 0.15, z: cz };
+        break;
+      case 'right':
+        position = { x: cx + d * 1.8, y: cy + d * 0.15, z: cz };
+        break;
+      case 'top':
+        position = { x: cx, y: cy + d * 1.9, z: cz + 0.01 };
+        break;
+    }
+
+    this.setCameraState({ position, target });
+    return this.getCameraState();
+  }
+
+  async captureScreenshot(options?: {
+    readonly width?: number;
+    readonly height?: number;
+    readonly includeGrid?: boolean;
+  }): Promise<string | null> {
+    if (this.disposed || !this.renderer) {
+      return null;
+    }
+    const srcCanvas = this.renderer.domElement;
+    if (srcCanvas.width <= 0 || srcCanvas.height <= 0) {
+      return null;
+    }
+
+    const outWidth = options?.width ?? 512;
+    const outHeight = options?.height ?? 512;
+    const includeGrid = options?.includeGrid ?? false;
+
+    const prevGridVisible = this.gridGroup.visible;
+    const prevBoundsVisible = this.boundsBoxObj?.visible ?? true;
+    const prevHoverVisible = this.hoverMesh.visible;
+
+    try {
+      this.controls?.update();
+      if (!includeGrid) {
+        this.gridGroup.visible = false;
+        if (this.boundsBoxObj) {
+          this.boundsBoxObj.visible = false;
+        }
+        this.hoverMesh.visible = false;
+      }
+
+      const viewWidth = Math.max(1, this.container.clientWidth);
+      const viewHeight = Math.max(1, this.container.clientHeight);
+      this.renderer.setViewport(0, 0, viewWidth, viewHeight);
+      this.renderer.setScissorTest(false);
+      this.renderer.clear();
+      this.renderer.render(this.scene, this.camera);
+
+      const offscreen = document.createElement('canvas');
+      offscreen.width = outWidth;
+      offscreen.height = outHeight;
+      const ctx = offscreen.getContext('2d');
+      if (!ctx) {
+        return null;
+      }
+
+      ctx.fillStyle = '#1b1e24';
+      ctx.fillRect(0, 0, outWidth, outHeight);
+
+      // Fit viewport aspect ratio cleanly into target dimensions (letterbox)
+      const srcAspect = srcCanvas.width / srcCanvas.height;
+      const dstAspect = outWidth / outHeight;
+      let drawW = outWidth;
+      let drawH = outHeight;
+      let dx = 0;
+      let dy = 0;
+      if (srcAspect > dstAspect) {
+        drawH = outWidth / srcAspect;
+        dy = (outHeight - drawH) / 2;
+      } else if (srcAspect < dstAspect) {
+        drawW = outHeight * srcAspect;
+        dx = (outWidth - drawW) / 2;
+      }
+      ctx.drawImage(srcCanvas, dx, dy, drawW, drawH);
+
+      return offscreen.toDataURL('image/png');
+    } catch {
+      return null;
+    } finally {
+      this.gridGroup.visible = prevGridVisible;
+      if (this.boundsBoxObj) {
+        this.boundsBoxObj.visible = prevBoundsVisible;
+      }
+      this.hoverMesh.visible = prevHoverVisible;
       if (!this.disposed && this.renderer) {
         this.renderFrame();
       }

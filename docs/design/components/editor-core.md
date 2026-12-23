@@ -1,7 +1,7 @@
 # コンポーネント設計: エディタコア (Editor Core)
 
 ## DES-COMP-001 プロジェクト・アセット・履歴管理 (EditorStore & TextureAssetManager)
-Requirement IDs or labels: `FR-001`, `FR-007`, `FR-008`, `FR-009`, `FR-015`, `FR-016`, `NFR-002`, `R002:FR-001`, `R002:FR-002`, `R002:FR-007`, `R002:FR-010`, `R002:NFR-004`, `R003:FR-001`, `R003:FR-003`, `R003:FR-006`, `R004:FR-001`, `R004:FR-002`, `R004:FR-003`, `R004:FR-004`, `R004:NFR-003`
+Requirement IDs or labels: `FR-001`, `FR-007`, `FR-008`, `FR-009`, `FR-015`, `FR-016`, `NFR-002`, `R002:FR-001`, `R002:FR-002`, `R002:FR-007`, `R002:FR-010`, `R002:NFR-004`, `R003:FR-001`, `R003:FR-003`, `R003:FR-006`, `R004:FR-001`, `R004:FR-002`, `R004:FR-003`, `R004:FR-004`, `R004:NFR-003`, `R005:FR-003`, `R005:FR-004`, `R005:FR-005`, `R005:FR-006`, `R005:FR-007`, `R005:FR-008`, `R005:NFR-001`, `R005:NFR-002`, `R005:NFR-004`
 
 ### Responsibilities
 - `ProjectData` の生成・ロード・リセット、メタデータ（`id`, `name`, `updatedAt`）および未保存変更状態（`isDirty`）の管理、起動時のデフォルトプロジェクト（`16×16×16`、プロジェクト名 `"Untitled"`、初期アセット1件、初期レイヤー `Layer 1` 1件）の初期化。
@@ -56,6 +56,15 @@ export interface EditorStore {
   setDimInactiveLayers(dim: boolean): void; // preview toggle: false shows all visible layers at 100% asset opacity
 
   addAsset(): AssetId;
+  addAssetWithOptions(options: {
+    readonly name: string;
+    readonly color?: string;
+    readonly opacity?: number;
+    readonly shape?: AssetShape;
+    readonly rotation?: Partial<AssetRotation>;
+    readonly keys?: Partial<CubeAssetKeys>;
+    readonly select?: boolean;
+  }): AssetId; // single Undoable AddAssetCommand with full initial attributes (R005:FR-005)
   duplicateAsset(assetId: AssetId): AssetId | null; // clones properties + texture refcount, inserts right below source, auto-selects (R004:FR-001)
   selectAsset(assetId: AssetId): void;
   updateAsset(
@@ -64,6 +73,12 @@ export interface EditorStore {
   ): void;
   countCubesUsingAsset(assetId: AssetId): number;
   deleteAsset(assetId: AssetId): void; // removes asset and all placed cubes referencing it as one Undoable command
+
+  applyBatchCubeChanges(label: string, diffs: readonly CubeDiff[]): void; // applies diffs on any specified layerId as one BatchCubeChangeCommand (R005:FR-007)
+  beginTransaction(label?: string): void; // starts collecting commands into a CompositeCommand (R005:FR-008)
+  commitTransaction(): void; // commits collected commands as a single Undo entry (no-op if empty)
+  rollbackTransaction(): void; // reverses executed commands in LIFO order and disposes them
+  isInTransaction(): boolean;
 
   executeCommand(cmd: EditorCommand): void;
   undo(): boolean;
@@ -91,6 +106,11 @@ export interface EditorStore {
   - `BatchCubeChangeCommand`（`layerId` を保持し Brushドラッグ、Bucket、Eraserドラッグを記録）、`UpdateAssetCommand`（`name` / `color` / `opacity` / `texture` / `keys` / `shape` / `rotation`）、`AddAssetCommand`、`DuplicateAssetCommand`、`DeleteAssetCommand`（全レイヤーの所属キューブ削除スナップショットを保持）、ならびにレイヤー操作コマンド（`AddLayerCommand`, `DeleteLayerCommand`, `RenameLayerCommand`, `ReorderLayerCommand`, `ToggleLayerVisibilityCommand`）を対象とする（`R003:FR-006`, `R004:FR-001`, `R004:FR-002`, `R004:FR-003`）。
   - `UpdateAssetCommand` で `shape` または `rotation` が変化した場合は `CommandDiff.geometryChangedAssetIds`（または `materialChangedAssetIds` と別枠のジオメトリ更新リスト）を返し、3D ビューポートが該当アセットのバケット形状・インスタンス回転行列を即時再同期できるようにする。
   - `keys`（`key0`〜`key5`）は最大 `128` 文字へ正規化し、`before` と `after` の全フィールドが値として一致する場合は不要なコマンドを積まない。またスナップショット・コマンド双方で `{ ...keys }` および `{ ...rotation }` によるシャローコピーを保持する。
+- **一括差分適用・トランザクション集約 (`CompositeCommand`, `R005:FR-007`, `R005:FR-008`, `ADR-0007`)**:
+  - `applyBatchCubeChanges(label, diffs)` は `diffs.length === 0` の場合は何もしない。1 件以上あれば単一の `BatchCubeChangeCommand` として実行し、`layerId` ごとに該当レイヤー（非アクティブ・非表示レイヤーを含む）へ反映する。
+  - `beginTransaction(label)` 中に `executeCommand(cmd)` が呼ばれると、コマンドは即座に `project` へ適用されて内部バッファへ蓄積され（個別には Undo スタックへ積まない）、`commitTransaction()` 時にバッファ内の全コマンドを 1 つの `CompositeCommand` にまとめて Undo スタックへ 1 件だけ積む（0 件なら履歴を積まない）。
+  - `CompositeCommand` は `execute()` で子コマンドを正順実行し、`undo()` で子コマンドを逆順実行し、`dispose()` で全子コマンドの `dispose()` を呼び出してテクスチャ参照カウントの対称性を維持する。
+  - `rollbackTransaction()` はバッファ内コマンドを逆順に `undo()` および `dispose()` し、トランザクション開始前の `currentStateId`・選択状態・`project` 状態へ完全復元した上で再同期イベントを発火する。ネストした `beginTransaction` は例外またはエラーで拒否する。
 
 ### Errors and edge cases
 - `selectedAssetId === null` の状態（全アセット削除直後）で描画コマンドが呼ばれた場合は、何も実行せず無視する。

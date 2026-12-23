@@ -1,7 +1,7 @@
 # コンポーネント設計: 3Dビューポート (Three.js Viewport)
 
 ## DES-COMP-004 Three.js WebGPU レンダラ・シーン・マテリアル同期 (ThreeViewport)
-Requirement IDs or labels: `FR-004`, `FR-005`, `FR-009`, `FR-010`, `FR-013`, `FR-014`, `NFR-001`, `NFR-003`, `R002:FR-001`, `R002:FR-003`, `R003:FR-001`, `R003:FR-002`, `R003:FR-004`, `R003:NFR-003`, `R004:FR-002`, `R004:FR-003`, `R004:FR-004`, `R004:NFR-001`
+Requirement IDs or labels: `FR-004`, `FR-005`, `FR-009`, `FR-010`, `FR-013`, `FR-014`, `NFR-001`, `NFR-003`, `R002:FR-001`, `R002:FR-003`, `R003:FR-001`, `R003:FR-002`, `R003:FR-004`, `R003:NFR-003`, `R004:FR-002`, `R004:FR-003`, `R004:FR-004`, `R004:NFR-001`, `R005:FR-009`, `R005:NFR-001`
 
 ### Responsibilities
 - Three.js スタンドアロンインスタンス（`three/webgpu` の `WebGPURenderer`、`PerspectiveCamera`、`Scene`、`OrbitControls` カスタマイズ）の非同期初期化とリサイズ追従（`React Three Fiber` は使用しない）。
@@ -23,6 +23,14 @@ export interface ThreeViewport {
   removeAssetMesh(assetId: AssetId): void;
   setActiveTool(tool: ToolType): void;
   captureThumbnail(size?: number): Promise<Blob | null>; // default 64x64 PNG for OPFS project list (R002:FR-001, FR-003)
+  getCameraState(): CameraState; // returns { position, target } (R005:FR-009)
+  setCameraState(state: CameraState): void; // moves camera + OrbitControls target immediately (R005:FR-009)
+  setCameraPreset(preset: CameraPreset): CameraState; // 'isometric' | 'front' | 'back' | 'left' | 'right' | 'top' (R005:FR-009)
+  captureScreenshot(options?: {
+    readonly width?: number;
+    readonly height?: number;
+    readonly includeGrid?: boolean;
+  }): Promise<string | null>; // flushes scene & renders PNG Data URL (64..2048px, default 512x512) (R005:FR-009)
 }
 ```
 - **依存**: `three/webgpu`（`WebGPURenderer` による WebGPU 優先＋WebGL2 自動フォールバック）、`OrbitControls`、`ToolEngine` (`DES-COMP-002`)、`ProjectData` の読み取り契約 (`DES-DATA-001`, `DES-DATA-002`)。
@@ -76,9 +84,14 @@ export interface ThreeViewport {
    - **Pick 用**: **表示中の全レイヤー**の `InstancedMesh` に対してレイキャストを実行し、最も手前のヒット結果 `{ layerId, coord }` から参照アセットを取得する。
 6. **座標軸ギズモ**:
    - ビューポート右下にオーバーレイカメラで `X (Red) / Y (Green) / Z (Blue)` 軸ギズモを描画する。`WebGPURenderer` のビューポート／シザー原点は左上（Top-Left, Y-down）であるため、`y = height - sizePx - padding` を指定する。
-7. **サムネイルキャプチャ (`captureThumbnail(size = 64)`)**:
+7. **サムネイルキャプチャ (`captureThumbnail(size = 64)`) および API 向けカメラ制御・スクリーンショット (`R005:FR-009`)**:
    - プロジェクト保存時およびインポート後の OPFS 登録時に、現在の3Dシーン（グリッド・ホバープレビュー・ギズモを一時非表示または含めない構成も選択可）を `renderer.render(scene, camera)` で直前描画し、メインキャンバスからオフスクリーン `HTMLCanvasElement`（`64×64`、アスペクト比を維持した中央クロップ縮小）へ転写して `canvas.toBlob(..., 'image/png')` で PNG `Blob` を生成する。
    - レンダラ未初期化・破棄済み、または WebGPU 制約等で `toBlob` が `null` / 例外となった場合は保存全体を失敗させず `null` を返し、プロジェクト一覧ダイアログ側でフォールバックプレースホルダを表示する。
+   - **カメラ制御 (`getCameraState` / `setCameraState` / `setCameraPreset`)**:
+     - `setCameraState({ position, target })` は `camera.position` と `controls.target` を即時設定し、`controls.update()` を実行してダンピング遅延なしに視点へ反映する。
+     - `setCameraPreset(preset)` は現在の `maxSize` 中心 `(cx, cy, cz) = (maxX/2, maxY/2, maxZ/2)` と代表寸法 `d = max(maxX, maxY, maxZ)` を基準に、全体が視野に収まる距離で各プリセット（`isometric`, `front` (+Z), `back` (-Z), `left` (-X), `right` (+X), `top` (+Y 微小 Z オフセット付き）のカメラ座標を設定し、更新後の `CameraState` を返す。
+   - **スクリーンショット取得 (`captureScreenshot`)**:
+     - 呼び出し直前に `controls.update()` および `includeGrid === false`（既定）時のグリッド・ホバープレビュー一時非表示を行い、`renderer.render(scene, camera)` で最新フレームを明示フラッシュ描画したうえで、オフスクリーン `HTMLCanvasElement`（`width × height`、既定 `512×512`、許容 `64..2048` px）へ転写し `canvas.toDataURL('image/png')` を返す（終了時にグリッド可視状態を必ず復元する）。レンダラ未初期化・破棄済み時は `null` を返し、`EditorApi` 側で `VIEWPORT_UNAVAILABLE` へ変換する。
 
 ### Errors and edge cases
 - `WebGPURenderer` 生成または `await renderer.init()` で例外が発生した場合（WebGPU・WebGL2 双方無効環境）は、キャンバス領域に英語エラーバナー（`"WebGPU / WebGL is not supported or is disabled in your browser."`）を表示し、アプリ全体のクラッシュを防止する。

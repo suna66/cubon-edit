@@ -1,7 +1,7 @@
 # コンポーネント設計: 4領域UIレイアウト (UI Layout)
 
 ## DES-COMP-005 React + Tailwind CSS / daisyUI 4領域UI構成と英語UI辞書
-Requirement IDs or labels: `FR-001`, `FR-002`, `FR-003`, `FR-005`, `FR-007`, `FR-008`, `FR-009`, `FR-015`, `FR-016`, `NFR-002`, `NFR-003`, `NFR-004`, `R002:FR-001`〜`FR-010`, `R002:NFR-002`, `R003:FR-003`, `R003:FR-006`, `R003:FR-007`, `R004:FR-001`, `R004:FR-002`, `R004:FR-003`, `R004:FR-006`, `R004:NFR-004`
+Requirement IDs or labels: `FR-001`, `FR-002`, `FR-003`, `FR-005`, `FR-007`, `FR-008`, `FR-009`, `FR-015`, `FR-016`, `NFR-002`, `NFR-003`, `NFR-004`, `R002:FR-001`〜`FR-010`, `R002:NFR-002`, `R003:FR-003`, `R003:FR-006`, `R003:FR-007`, `R004:FR-001`, `R004:FR-002`, `R004:FR-003`, `R004:FR-006`, `R004:NFR-004`, `R005:FR-001`, `R005:NFR-001`
 
 ### Responsibilities
 - `React` コンポーネント群＋`Tailwind CSS`＋`daisyUI`（ダークテーマ固定：`data-theme="dark"`）による4領域レイアウト（ヘッダメニュー、左側アセットエリア、中央3Dレベル表示エリア、右側プロパティエリア）の構築。
@@ -104,7 +104,8 @@ export interface UIDictionary {
       - `Properties` タブ: 選択アセットの Name / **Shape（`Cube` / `Prism` セレクタ `R004:FR-002`）** / **Rotation（`X` / `Y` / `Z` 各軸 `0° / 90° / 180° / 270°` セレクタ 3列配置 `R004:FR-003`）** / Color (Picker + HEX) / Opacity (`range` スライダ) / Texture (`Upload` / `Clear`) / Custom Keys（`key0`〜`key5` 単一行テキスト入力6欄、最大 `128` 文字）。タブ切替・アセット切替・折りたたみ時は `PropertyForm` アンマウントの `flushPending()` により未確定入力を安全にコミットする。`select` フォーカス時はグローバルショートカットを抑止する。
       - `Layers` タブ: `+ Add Layer` ボタン、「全レイヤー通常表示（透過プレビュー一時OFF）」切替トグル（`dimInactiveLayers`）、およびレイヤー一覧（表示/非表示アイコン、アクティブ選択、インライン名前編集、上下並び替えボタン、確認ダイアログ付き削除ボタン・最後の1件は削除不可）。
     - **折りたたみ時 (`40px` 右端スリムレール)**: 上部に `expandPanel` トグルボタン（`aria-expanded="false"`, `aria-controls="property-panel-body"`）と縦書きラベルのみを表示し、中央3Dビューポート領域を約 `+248px` 拡張する。
-  - `ViewportHost`: `<div ref={hostRef} />` を提供し、`useEffect` 内で `ThreeViewport` を `mount()` / `dispose()` する。また `EditorStore` と `GridController` の差分イベントを直接 `ThreeViewport` へ転送し、サムネイル取得用のハンドルを `AppShell` へ公開する。右プロパティパネル開閉によるコンテナ幅変化は `ThreeViewport` 側の `ResizeObserver` で自動追従する。
+  - `ViewportHost`: `<div ref={hostRef} />` を提供し、`useEffect` 内で `ThreeViewport` を `mount()` / `dispose()` する。また `EditorStore` と `GridController` の差分イベントを直接 `ThreeViewport` へ転送し、サムネイル取得用のハンドルを `AppShell` へ公開するとともに、マウント完了後に `ViewportApiAdapter` を `EditorApi`（`DES-COMP-007`）へ登録し、アンマウント時に登録解除する。右プロパティパネル開閉によるコンテナ幅変化は `ThreeViewport` 側の `ResizeObserver` で自動追従する。
+  - `EditorProvider` の `window.cubeEdit` 公開ライフサイクル（`R005:FR-001`, `ADR-0007`）: `EditorProvider` はサービス集合（`store`, `textureManager`, `gridController`, `opfsRepository`, `jsonCodec`, `glbExporter`）から `EditorApi` インスタンスを構築し、`useEffect` で `window.cubeEdit` へアタッチする。アンマウント時は `window.cubeEdit === ownApi` を確認したうえで `delete window.cubeEdit` を行い、React `<StrictMode>` の二重マウント時でも後続マウントの参照を誤消去しないようにする。
   - `NewProjectDialog` / `ToastRegion`: daisyUI の `modal`（ネイティブ `<dialog>.showModal()` 併用）と `toast` 領域で構成し、プロジェクト名＋サイズ入力および通知メッセージ（エラー・警告・完了）を `aria-live="assertive"` と組み合わせて表示する。
 - **状態同期フック**:
   - `useSyncExternalStore` により `EditorStore.getSnapshot()` および `GridController.getGridState()` を購読し、React StrictMode でもティアリングのない UI 更新を行う。

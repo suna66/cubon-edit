@@ -8,6 +8,7 @@ import {
   useSyncExternalStore,
   type ReactNode
 } from 'react';
+import { EditorApi } from '../core/editor-api.ts';
 import { EditorStore } from '../core/editor-store.ts';
 import { GridController } from '../core/grid-controller.ts';
 import { InputDispatcher } from '../core/input-dispatcher.ts';
@@ -40,6 +41,7 @@ export interface ResolvedEditorServices {
   readonly opfsRepository: OpfsProjectRepository;
   readonly jsonCodec: ProjectJsonCodec;
   readonly glbExporter: GlbExporter;
+  readonly editorApi: EditorApi;
   readonly opfsAvailable: boolean;
 }
 
@@ -55,43 +57,52 @@ export function EditorProvider({
   readonly injectedServices?: EditorServices;
 }) {
   const disposeTimerRef = useRef<number | null>(null);
+  const opfsAvailableRef = useRef<boolean>(injectedServices?.opfsAvailableOverride ?? false);
 
   const baseServices = useMemo(() => {
-    if (injectedServices) {
-      return {
-        dict: injectedServices.dict,
-        textureManager: injectedServices.textureManager,
-        store: injectedServices.store,
-        gridController: injectedServices.gridController,
-        toolEngine: injectedServices.toolEngine,
-        opfsRepository:
-          injectedServices.opfsRepository ?? new OpfsProjectRepository({}, injectedServices.dict),
-        jsonCodec: injectedServices.jsonCodec ?? new ProjectJsonCodec(injectedServices.dict),
-        glbExporter: injectedServices.glbExporter ?? new GlbExporter(injectedServices.dict)
-      };
-    }
-    const textureManager = new TextureAssetManager(undefined, dict);
-    const store = new EditorStore(textureManager, dict);
-    const gridController = new GridController(store.getSnapshot().maxSize);
-    const toolEngine = new ToolEngine(store, gridController);
-    const opfsRepository = new OpfsProjectRepository({}, dict);
-    const jsonCodec = new ProjectJsonCodec(dict);
-    const glbExporter = new GlbExporter(dict);
+    const resolvedDict = injectedServices ? injectedServices.dict : dict;
+    const textureManager = injectedServices
+      ? injectedServices.textureManager
+      : new TextureAssetManager(undefined, dict);
+    const store = injectedServices
+      ? injectedServices.store
+      : new EditorStore(textureManager, dict);
+    const gridController = injectedServices
+      ? injectedServices.gridController
+      : new GridController(store.getSnapshot().maxSize);
+    const toolEngine = injectedServices
+      ? injectedServices.toolEngine
+      : new ToolEngine(store, gridController);
+    const opfsRepository =
+      injectedServices?.opfsRepository ?? new OpfsProjectRepository({}, resolvedDict);
+    const jsonCodec = injectedServices?.jsonCodec ?? new ProjectJsonCodec(resolvedDict);
+    const glbExporter = injectedServices?.glbExporter ?? new GlbExporter(resolvedDict);
+    const editorApi = new EditorApi({
+      store,
+      textureManager,
+      gridController,
+      opfsRepository,
+      jsonCodec,
+      glbExporter,
+      getOpfsAvailable: () => opfsAvailableRef.current
+    });
     return {
-      dict,
+      dict: resolvedDict,
       textureManager,
       store,
       gridController,
       toolEngine,
       opfsRepository,
       jsonCodec,
-      glbExporter
+      glbExporter,
+      editorApi
     };
   }, [dict, injectedServices]);
 
   const [opfsAvailable, setOpfsAvailable] = useState<boolean>(
     injectedServices?.opfsAvailableOverride ?? false
   );
+  opfsAvailableRef.current = opfsAvailable;
 
   useEffect(() => {
     if (injectedServices?.opfsAvailableOverride !== undefined) {
@@ -138,9 +149,16 @@ export function EditorProvider({
     };
     window.addEventListener('beforeunload', onBeforeUnload);
 
+    // Expose operation API on window.cubeEdit (R005:FR-001, ADR-0007)
+    const api = services.editorApi;
+    window.cubeEdit = api;
+
     return () => {
       detachInput();
       window.removeEventListener('beforeunload', onBeforeUnload);
+      if (window.cubeEdit === api) {
+        delete window.cubeEdit;
+      }
       if (!injectedServices) {
         disposeTimerRef.current = window.setTimeout(() => {
           services.textureManager.disposeAll();
