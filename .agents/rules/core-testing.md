@@ -7,11 +7,11 @@ description: "Testing design, implementation, and verification principles"
 
 # Testing Rules
 
-- Respect active skill boundaries: when running a read-only, static-analysis, or design-only skill (e.g., review, verification, QA design, integration audit, reverse analysis, or gated bug investigation), do not execute tests/builds or edit test files unless explicitly authorized.
+- Respect active skill boundaries: when running a read-only or design-only workflow/skill (e.g., code review, QA design, or gated bug investigation), do not execute tests/builds or edit test files unless explicitly authorized (except safe, non-destructive minimal repro checks explicitly permitted by a bug-investigation skill such as `mk-fix`).
 - Derive tests from expected behavior and acceptance criteria, covering happy paths, boundaries, invalid inputs, error paths, and regressions proportional to risk.
 - Keep tests deterministic and isolated; control time, randomness, environment, and external dependencies, and clean up temporary state.
 - Use unit tests for focused logic, integration tests for boundaries and contracts, and end-to-end tests for critical user journeys; assert observable behavior rather than brittle internal details.
 - During authorized bug-fix implementation, add a regression test that reproduces the defect and passes after the fix when feasible.
 - Use synthetic test data free of real secrets or personal data; never delete or weaken meaningful assertions merely to force a pass.
 - When code or configuration changes are made, run proportionate check-only lint, typecheck, build, and test commands available locally (without triggering unapproved network fetches or repo-wide reformatting) and report exact commands, outcomes, and skipped checks honestly.
-- Preserve stable test/scenario IDs; leave formal QA scenario/plan edits (`docs/qa/`) to the QA design workflow rather than mutating them during implementation or execution runs.
+- Preserve stable test IDs (e.g., `QA-*`); leave separate QA test-case specs (e.g., `docs/qa/`) to their owning QA design workflow rather than mutating them during implementation or execution runs.

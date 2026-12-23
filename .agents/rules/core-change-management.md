@@ -9,7 +9,7 @@ description: "Scope control, artifact ownership, and safe change management"
 
 - Before editing, identify the requested behavior, affected modules, compatibility constraints, and acceptance criteria.
 - Prefer the smallest correct change that satisfies the request; avoid opportunistic refactors, extra files, or unrelated formatting sweeps.
-- Keep authoritative artifacts separate: do not silently rewrite specifications, designs, QA plans, or task backlogs during implementation; escalate material conflicts to their owning workflow, and avoid direct file-path links between specifications and design/QA/issue documents.
+- Keep artifact ownership clear: do not silently rewrite authoritative design or QA artifacts (e.g., `docs/design/`, `docs/qa/`) during implementation; escalate material conflicts to their owning workflow. When using ephemeral request or bootstrap artifacts (e.g., `docs/spec/<slug>.md`, `docs/reverse/`), respect their lifecycle and approval gates rather than deleting or promoting them without authorization.
 - Do not modify generated files, lockfiles, dependency versions, CI permissions, database schemas, or security controls incidentally; explain impact and obtain required approval first.
 - For changes affecting public APIs, persistence formats, authentication/authorization, infrastructure, or deployment, state impact, compatibility, and rollback considerations before editing.
 - Preserve unrelated user edits and uncommitted work; never overwrite, reset, or discard them without explicit authorization.

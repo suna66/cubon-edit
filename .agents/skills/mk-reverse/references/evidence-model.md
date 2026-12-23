@@ -1,29 +1,38 @@
-# Evidence model
+# Evidence model (mk-devteam-lite)
 
-Use stable identifiers such as `REV-FR-0001` (observed feature), `REV-DES-0001` (architecture), `REV-Q-0001` (question), `REV-CON-0001` (conflict). Do not recycle IDs on update.
+Use simple local identifiers per `docs/reverse/` batch:
 
-Every material claim should contain:
+- `REV-01`, `REV-02`, ... — observed behavior, contract, or architecture finding
+- `Q-01`, `Q-02`, ... — open question (whether observed behavior is intended, missing contract, etc.)
+- `CON-01`, `CON-02`, ... — conflict between code, docs, or tests
 
-- `ID`: stable reverse-analysis identifier.
-- `Classification`: `Observed`, `Documented`, `Inferred`, `Unknown`, or `Conflict`.
-- `Statement`: precise claim; never describe code behavior as normative requirements.
-- `Evidence`: repository-relative path, symbol, line range where available, and baseline revision when known.
-- `Confidence`: high/medium/low with justification.
-- `Coverage`: investigated scope and remaining unknowns.
-- `Questions`: related open question IDs, if any.
+Do not reuse retired IDs during `update` runs.
 
-`Observed` means source behavior inferred by reading implementation, not a verified production result. `Documented` means an existing document says it, not that it is true. `Inferred` is a hypothesis. `Unknown` is unresolved. `Conflict` must show both competing sources.
+## Classifications
+
+- **`Observed`**: Behavior directly read in source code (not a runtime-verified or approved requirement).
+- **`Documented`**: Stated in an existing document or comment (not verified against code or runtime).
+- **`Inferred`**: Hypothesis derived from partial evidence; requires confirmation.
+- **`Unknown`**: Not determinable from inspected files.
+- **`Conflict`**: Two sources disagree; record both sides without silently reconciling them.
+
+## Minimal claim format
+
+Record only what is needed to verify and promote the finding into `docs/design/`:
+
+- **ID & Classification**: e.g., `REV-01` (`Observed`)
+- **Statement**: Factual description of current behavior (never normative "must/should" unless quoting an existing doc).
+- **Evidence**: Repo-relative path, symbol/function, line range (when available), and baseline revision if known.
+- **Confidence**: `high` / `medium` / `low` with a short reason.
+- **Questions / Notes**: Related `Q-*` / `CON-*` IDs or uninspected paths.
 
 Example:
 
 ```markdown
-### REV-FR-0001: Administrator bypass
-- Classification: Observed
-- Statement: The implementation returns true for the admin role in this permission branch.
-- Evidence: `src/auth/permission.ts`, `checkPermission`, lines 15-20 (revision if known)
-- Confidence: high; direct branch inspection
-- Coverage: other authorization paths not yet inspected
-- Questions: REV-Q-0001 (is this intended?)
+- **REV-01** (`Observed`, confidence: high): Admin role bypasses permission checks and always returns `true`.
+  - Evidence: `src/auth/permission.ts` (`checkPermission`, lines 15–20)
+  - Questions: `Q-01` (is this bypass intended?)
 ```
 
-Line numbers may drift; preserve symbols and revision to make references robust. Do not invent evidence or confidence.
+Do not fabricate evidence, line numbers, or confidence. Line numbers may drift—always keep file paths and symbol names.
+

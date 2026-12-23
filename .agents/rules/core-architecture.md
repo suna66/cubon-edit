@@ -13,4 +13,4 @@ description: "Cross-language architecture and modular design principles"
 - Reuse existing interfaces and patterns before introducing new abstractions or layers.
 - Make ownership of state, resource lifecycles, errors, and side effects explicit; avoid uncontrolled global mutable state.
 - Design public interfaces and persistence formats around explicit contracts; evaluate backward compatibility, migrations, and consumers before changing them.
-- Record consequential architectural tradeoffs and alternatives through the project's design/ADR workflow rather than silently replacing approved architecture.
+- Record consequential architectural tradeoffs and alternatives through the project's design workflow (e.g., `## Decisions` in `docs/design/<feature>.md`) rather than silently replacing approved architecture.

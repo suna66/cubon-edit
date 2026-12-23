@@ -1,3 +1,0 @@
-interface:
-  display_name: "MK Review"
-  short_description: "Evidence-based code and design review without modifying implementation"

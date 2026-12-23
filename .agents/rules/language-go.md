@@ -17,4 +17,4 @@ description: "Go coding standards and concurrency/error guardrails"
 - Prefer nil slices (`var s []T`) over empty literals (`[]T{}`), except at serialization boundaries (e.g., JSON) where `[]` vs `null` matters.
 - Define small interfaces on the consumer side and accept interfaces / return concrete types where idiomatic; avoid `panic` in normal control flow.
 - Handle resource cleanup with `defer`, paying attention to write/flush/close errors where data integrity matters, and write table-driven tests with `t.Helper()`.
-- Keep validation checks check-only and respect network/module-download approval boundaries (e.g., `gofmt -l`, `go vet`, `go test` in authorized scopes; do not trigger unapproved module fetches).
+- Use check-only validation (`gofmt -l`, `go vet`, `go test`) without triggering unapproved Go module downloads.

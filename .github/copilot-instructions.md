@@ -11,6 +11,7 @@
 - Ask for clarification when a consequential choice or skill approval gate blocks safe progress; only state a minimal reversible assumption and proceed when no approval gate applies.
 - Never run destructive commands, modify production systems, publish artifacts, or Git commit/push without **explicit user authorization** (project conventions or general task phrasing do not authorize commits/pushes).
 - Respect tool boundaries and available permissions; never bypass safeguards, auto-install tools without approval, or fabricate tool output.
+- Use English by default for both conversation and generated docs unless project `AGENTS.md` (e.g., `## Language`) or explicit user instructions specify otherwise.
 - Use project-specific skills when their procedures apply, without assuming unverified capabilities or automatic cross-skill invocation.
 
 ## core/architecture.md
@@ -23,7 +24,7 @@
 - Reuse existing interfaces and patterns before introducing new abstractions or layers.
 - Make ownership of state, resource lifecycles, errors, and side effects explicit; avoid uncontrolled global mutable state.
 - Design public interfaces and persistence formats around explicit contracts; evaluate backward compatibility, migrations, and consumers before changing them.
-- Record consequential architectural tradeoffs and alternatives through the project's design/ADR workflow rather than silently replacing approved architecture.
+- Record consequential architectural tradeoffs and alternatives through the project's design workflow (e.g., `## Decisions` in `docs/design/<feature>.md`) rather than silently replacing approved architecture.
 
 ## core/change-management.md
 
@@ -31,7 +32,7 @@
 
 - Before editing, identify the requested behavior, affected modules, compatibility constraints, and acceptance criteria.
 - Prefer the smallest correct change that satisfies the request; avoid opportunistic refactors, extra files, or unrelated formatting sweeps.
-- Keep authoritative artifacts separate: do not silently rewrite specifications, designs, QA plans, or task backlogs during implementation; escalate material conflicts to their owning workflow, and avoid direct file-path links between specifications and design/QA/issue documents.
+- Keep artifact ownership clear: do not silently rewrite authoritative design or QA artifacts (e.g., `docs/design/`, `docs/qa/`) during implementation; escalate material conflicts to their owning workflow. When using ephemeral request or bootstrap artifacts (e.g., `docs/spec/<slug>.md`, `docs/reverse/`), respect their lifecycle and approval gates rather than deleting or promoting them without authorization.
 - Do not modify generated files, lockfiles, dependency versions, CI permissions, database schemas, or security controls incidentally; explain impact and obtain required approval first.
 - For changes affecting public APIs, persistence formats, authentication/authorization, infrastructure, or deployment, state impact, compatibility, and rollback considerations before editing.
 - Preserve unrelated user edits and uncommitted work; never overwrite, reset, or discard them without explicit authorization.
@@ -56,11 +57,11 @@
 
 # Testing Rules
 
-- Respect active skill boundaries: when running a read-only, static-analysis, or design-only skill (e.g., review, verification, QA design, integration audit, reverse analysis, or gated bug investigation), do not execute tests/builds or edit test files unless explicitly authorized.
+- Respect active skill boundaries: when running a read-only or design-only workflow/skill (e.g., code review, QA design, or gated bug investigation), do not execute tests/builds or edit test files unless explicitly authorized (except safe, non-destructive minimal repro checks explicitly permitted by a bug-investigation skill such as `mk-fix`).
 - Derive tests from expected behavior and acceptance criteria, covering happy paths, boundaries, invalid inputs, error paths, and regressions proportional to risk.
 - Keep tests deterministic and isolated; control time, randomness, environment, and external dependencies, and clean up temporary state.
 - Use unit tests for focused logic, integration tests for boundaries and contracts, and end-to-end tests for critical user journeys; assert observable behavior rather than brittle internal details.
 - During authorized bug-fix implementation, add a regression test that reproduces the defect and passes after the fix when feasible.
 - Use synthetic test data free of real secrets or personal data; never delete or weaken meaningful assertions merely to force a pass.
 - When code or configuration changes are made, run proportionate check-only lint, typecheck, build, and test commands available locally (without triggering unapproved network fetches or repo-wide reformatting) and report exact commands, outcomes, and skipped checks honestly.
-- Preserve stable test/scenario IDs; leave formal QA scenario/plan edits (`docs/qa/`) to the QA design workflow rather than mutating them during implementation or execution runs.
+- Preserve stable test IDs (e.g., `QA-*`); leave separate QA test-case specs (e.g., `docs/qa/`) to their owning QA design workflow rather than mutating them during implementation or execution runs.
