@@ -9,7 +9,7 @@ description: >-
 Create or refine a concise `<project-root>/AGENTS.md` containing **only**:
 1. Project overview and confirmed tech stack (1–3 lines)
 2. Stable directory layout and verified dev/build/lint/test commands
-3. Implementation, testing, and safety rules (project-specific only)
+3. Implementation, testing, and safety rules (project-specific only, including any S/M/L workflow fast-track thresholds)
 4. Language settings (`## Language`: conversation language and doc language; default is English)
 5. Non-secret QA/test-environment assumptions when `mk-tester` is used (base URL convention, disposable env policy, auth method—never real credentials)
 

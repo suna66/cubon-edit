@@ -1,7 +1,7 @@
 ---
 name: mk-spec
 description: >-
-  Draft or refine a lightweight ephemeral request ticket in docs/spec/<slug>.md (or external Issue body) with Goal, Scope, Out of Scope, AC, and open questions. Use for capturing and clarifying feature/change requests (要求整理, 要件メモ作成, 質問洗い出し).
+  Draft or refine a lightweight ephemeral request ticket in docs/spec/<slug>.md (or external Issue body) with Goal, Scope, Out of Scope, AC, and open questions. Use for capturing and clarifying feature/change requests; use mk-issue to convert/post designated docs as GitHub Issues (要求整理, 要件メモ作成, 質問洗い出し).
 ---
 
 # mk-spec (mk-devteam-lite)
@@ -18,7 +18,7 @@ Turn a user request into a concise, actionable **request ticket**—the local eq
 
 ## Output path & format
 
-Default path: `docs/spec/<ascii-kebab-slug>.md` (use `YYYY-MM-DD-<slug>.md` only if needed to avoid collisions). Read existing ticket files before updating.
+Default path: `docs/spec/<ascii-kebab-slug>.md` (use `YYYY-MM-DD-<slug>.md` only if needed to avoid collisions). Read existing ticket files before updating. When multiple paths are needed in `target_design:` or `target_qa:`, keep them on a single comma-separated line so hygiene checks can parse them.
 
 ```markdown
 # <Change Title>
@@ -30,7 +30,7 @@ Default path: `docs/spec/<ascii-kebab-slug>.md` (use `YYYY-MM-DD-<slug>.md` only
 <problem, context, and expected outcome>
 
 ## Scope
-- <included in this change>
+- [Must|Could] <included in this change>
 
 ## Out of Scope
 - <excluded from this change>
@@ -60,4 +60,4 @@ Always report in the final response (localized to the configured language): `Rea
 1. **Understand the request:** Extract goal, actors, constraints, scope, out-of-scope, and ambiguities. Check `docs/design/` only as read-only context when modifying an existing feature.
 2. **Draft the ticket:** Fill the minimal template above. Separate confirmed facts from proposals/questions.
 3. **Clarify high-impact blockers:** Ask concise, decision-oriented questions for anything blocking design or safety (`[High]`). Update the ticket as answers arrive.
-4. **Assess Level & handoff:** Evaluate the Level 0–3 gate above. Recommend proceeding (after user confirmation) only at Level 3: route to `mk-design` by default, or directly to `mk-implement` when the change does not affect external behavior, API/DB contracts, permissions, or state transitions.
+4. **Assess Level & handoff:** Evaluate the Level 0–3 gate above. Recommend proceeding (after user confirmation) only at Level 3: route to `mk-design` by default, or directly to `mk-implement` when the change does not affect external behavior, API/DB contracts, permissions, or state transitions. When helpful for stakeholder alignment (or when requested), also provide a short **non-technical confirmation summary** in chat (included / excluded / decisions needed) ready to send to the customer.

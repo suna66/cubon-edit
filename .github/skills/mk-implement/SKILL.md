@@ -16,7 +16,7 @@ Implement changes using the active request ticket (`docs/spec/<slug>.md`, or ext
 - Small, clear, localized changes may proceed directly (even without `docs/spec/` or `docs/design/`).
 - When executing a bug fix handed off from `mk-fix`, confirm the user explicitly approved the proposed fix plan and scope before editing code, and add a regression test reproducing the defect when feasible.
 - For large changes, present target files, approach, compatibility impact, and risks for **approval before editing**.
-- Always pause for destructive operations, data-loss risks, public API/auth/security changes, or conflicts with `docs/design/`. Never silently rewrite `docs/design/`.
+- Always pause for destructive operations, data-loss risks, public API/auth/security changes, or conflicts with `docs/design/`. Never silently rewrite `docs/design/` or `docs/qa/`.
 - **Do not `git commit`, `git push`, or run destructive Git commands without explicit user authorization.**
 - Never delete `docs/spec/<slug>.md` yourself unless review is done and the user explicitly approves and asks you to delete it (or move it to `docs/spec/archive/` if `AGENTS.md` explicitly forbids deletion).
 
