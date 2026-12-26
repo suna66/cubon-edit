@@ -16,4 +16,4 @@ description: "Rust coding standards, ownership, and safety guardrails"
 - In `async` code, never run blocking I/O or CPU-heavy loops directly on async executor threads, and avoid holding synchronous locks (`std::sync::Mutex`) across `.await` points.
 - Use explicit error/domain types and `match` exhaustiveness so invalid states are unrepresentable; avoid wildcard `_ =>` arms when future enum variants should trigger a compile error.
 - Avoid silent `#[allow(...)]` suppressions; if an override is genuinely needed, scope it narrowly and explain why.
-- Prefer check-only local validation (`cargo fmt --check`, `cargo clippy --all-targets`, `cargo test`) within authorized scopes; respect offline/network approval rules before running commands that fetch crates or advisory databases (such as `cargo audit`).
+- Use check-only validation (`cargo fmt --check`, `cargo clippy --all-targets`, `cargo test`); obtain approval before commands that fetch crates or advisory databases (e.g., `cargo audit`).

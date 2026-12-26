@@ -1,3 +1,0 @@
-interface:
-  display_name: "MK Dependency Audit"
-  short_description: "Audit and safely update dependencies across Node, Python, Go, Rust"

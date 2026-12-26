@@ -18,4 +18,4 @@ description: "Bash and POSIX shell scripting standards"
 - Avoid parsing `ls` output; handle arbitrary filenames safely (e.g., globs or null-delimited streams).
 - Make repeated execution safe where practical, and document side effects or non-idempotent operations.
 - Never echo secrets, pass secrets via CLI arguments when safer alternatives exist, or enable `set -x` around credentials.
-- Prefer check-only validation (`shellcheck`, `shfmt -d`) when available in authorized scopes; test failure paths, empty inputs, whitespace, and unusual filenames.
+- Use check-only validation (`shellcheck`, `shfmt -d`); test failure paths, empty inputs, whitespace, and unusual filenames.

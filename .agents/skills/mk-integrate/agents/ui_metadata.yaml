@@ -1,3 +1,0 @@
-interface:
-  display_name: "MK Integrate"
-  short_description: "Audit cross-project consistency, duplicate code, and overlapping libraries"

@@ -1,3 +1,0 @@
-interface:
-  display_name: "MK Project Audit"
-  short_description: "Review project structure, coding rules, secrets and Git hygiene"

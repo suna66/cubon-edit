@@ -16,4 +16,4 @@ description: "Python coding standards and safety guardrails"
 - Avoid unsafe execution and deserialization patterns: never pass untrusted input to `eval`/`exec`, `subprocess(..., shell=True)`, `pickle.loads`, or `yaml.load` (use `yaml.safe_load` and argument lists instead).
 - Avoid wildcard imports (`from x import *`), keep module side effects minimal, and guard CLI entry points with `if __name__ == "__main__":`.
 - Use `logging` with lazy `%s` formatting instead of `print` in application/library code, and never log secrets or PII.
-- Prefer check-only validation commands (`ruff check`, `ruff format --check`, `mypy`/`pyright`, `pytest`) within authorized scope rather than repo-wide in-place reformatting.
+- Use check-only validation (`ruff check`, `ruff format --check`, `mypy`/`pyright`, `pytest`).

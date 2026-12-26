@@ -16,5 +16,6 @@ description: "TypeScript coding standards and type-safety guardrails"
 - Handle `catch (error: unknown)` explicitly: narrow `error instanceof Error` without silently swallowing non-`Error` values; propagate or wrap failures with context.
 - Use `node:` specifiers for Node.js built-in modules (`node:fs`, `node:path`) when targeting Node.js.
 - Prefer `async`/`await`, avoid floating promises, and use `Promise.all` / `Promise.allSettled` intentionally for independent concurrent work.
+- Avoid unsafe DOM/HTML injection (`innerHTML`, `dangerouslySetInnerHTML`, `eval`, `new Function`) with untrusted input, and guard dynamic object keys against prototype pollution.
 - Avoid `var` and `==`/`!=`; prefer `const`, `===`/`!==`, and named exports unless the framework requires default exports.
-- Run configured check-only validation (`tsc --noEmit`, ESLint/Biome check, unit tests) within authorized scope; do not run repo-wide auto-formatting or weaken lint/type rules to pass checks.
+- Use check-only validation (`tsc --noEmit`, ESLint/Biome check, unit tests).

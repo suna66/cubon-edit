@@ -14,4 +14,5 @@ description: "General behavior, authority boundaries, and safety rules for codin
 - Ask for clarification when a consequential choice or skill approval gate blocks safe progress; only state a minimal reversible assumption and proceed when no approval gate applies.
 - Never run destructive commands, modify production systems, publish artifacts, or Git commit/push without **explicit user authorization** (project conventions or general task phrasing do not authorize commits/pushes).
 - Respect tool boundaries and available permissions; never bypass safeguards, auto-install tools without approval, or fabricate tool output.
+- Use English by default for both conversation and generated docs unless project `AGENTS.md` (e.g., `## Language`) or explicit user instructions specify otherwise.
 - Use project-specific skills when their procedures apply, without assuming unverified capabilities or automatic cross-skill invocation.
