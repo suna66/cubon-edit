@@ -55,7 +55,7 @@ import type { GridController } from './grid-controller.ts';
 export type { ApiGuideDto, GuideExample, GuideTopic } from './editor-api-guide.ts';
 export { API_GUIDE_TOPICS } from './editor-api-guide.ts';
 
-export const EDITOR_API_VERSION = '1.0.0' as const;
+export const EDITOR_API_VERSION = '1.1.0' as const;
 const SAFE_PROJECT_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 const SUPPORTED_TEXTURE_MIMES: readonly SupportedTextureMime[] = [
   'image/png',
@@ -120,6 +120,8 @@ export interface ViewportApiAdapter {
     readonly width?: number;
     readonly height?: number;
     readonly includeGrid?: boolean;
+    readonly background?: string;
+    readonly showAxes?: boolean;
   }): Promise<string | null>;
   captureThumbnail(size?: number): Promise<Blob | null>;
 }
@@ -220,14 +222,19 @@ export interface CubeEditApi {
   getGuide(topic?: GuideTopic): ApiResult<ApiGuideDto>;
   readonly project: {
     getInfo(): ApiResult<ProjectInfoDto>;
-    create(input: { readonly size: GridSize; readonly name?: string }): ApiResult<ProjectInfoDto>;
+    create(input: {
+      readonly size: GridSize;
+      readonly name?: string;
+      readonly includeDefaultAsset?: boolean;
+      readonly dimInactiveLayers?: boolean;
+    }): ApiResult<ProjectInfoDto>;
   };
   readonly assets: {
     list(): ApiResult<readonly AssetDto[]>;
     get(assetId: AssetId): ApiResult<AssetDto>;
     create(input: CreateAssetInput): ApiResult<AssetDto>;
     update(assetId: AssetId, patch: UpdateAssetInput): ApiResult<AssetDto>;
-    duplicate(assetId: AssetId): ApiResult<AssetDto>;
+    duplicate(assetId: AssetId, patch?: UpdateAssetInput): ApiResult<AssetDto>;
     delete(assetId: AssetId): ApiResult<{ readonly deletedAssetId: AssetId; readonly removedCubeCount: number }>;
     select(assetId: AssetId): ApiResult<{ readonly selectedAssetId: AssetId }>;
     setTexture(assetId: AssetId, input: TextureInput | null): Promise<ApiResult<AssetDto>>;
@@ -273,6 +280,24 @@ export interface CubeEditApi {
       readonly includeFloor?: boolean;
       readonly includeCeiling?: boolean;
     }): ApiResult<{ readonly layerId: LayerId; readonly changedCount: number }>;
+    drawLine(input: {
+      readonly layerId?: LayerId;
+      readonly from: GridCoord;
+      readonly to: GridCoord;
+      readonly assetId: AssetId;
+    }): ApiResult<{ readonly layerId: LayerId; readonly changedCount: number; readonly pointCount: number }>;
+    copyBox(input: {
+      readonly sourceLayerId?: LayerId;
+      readonly targetLayerId?: LayerId;
+      readonly min: GridCoord;
+      readonly max: GridCoord;
+      readonly offset: GridCoord;
+      readonly skipEmpty?: boolean;
+    }): ApiResult<{
+      readonly sourceLayerId: LayerId;
+      readonly targetLayerId: LayerId;
+      readonly changedCount: number;
+    }>;
     clearBox(input: {
       readonly layerId?: LayerId;
       readonly min: GridCoord;
@@ -293,6 +318,8 @@ export interface CubeEditApi {
       readonly width?: number;
       readonly height?: number;
       readonly includeGrid?: boolean;
+      readonly background?: string;
+      readonly showAxes?: boolean;
     }): Promise<ApiResult<{ readonly dataUrl: string; readonly width: number; readonly height: number }>>;
   };
   readonly io: {
@@ -421,6 +448,79 @@ function isCameraPreset(value: unknown): value is CameraPreset {
 
 function isValidKeyName(key: string): key is CubeAssetKeyName {
   return (CUBE_ASSET_KEY_NAMES as readonly string[]).includes(key);
+}
+
+/**
+ * Pure integer 3D Bresenham line rasterizer inclusive of both endpoints.
+ * Guarantees deterministic output and stays strictly within [min(from, to), max(from, to)].
+ */
+export function rasterizeLine3D(from: GridCoord, to: GridCoord): GridCoord[] {
+  const points: GridCoord[] = [];
+  let x = from.x;
+  let y = from.y;
+  let z = from.z;
+  const dx = Math.abs(to.x - from.x);
+  const dy = Math.abs(to.y - from.y);
+  const dz = Math.abs(to.z - from.z);
+  const xs = to.x >= from.x ? 1 : -1;
+  const ys = to.y >= from.y ? 1 : -1;
+  const zs = to.z >= from.z ? 1 : -1;
+
+  points.push({ x, y, z });
+
+  if (dx >= dy && dx >= dz) {
+    let p1 = 2 * dy - dx;
+    let p2 = 2 * dz - dx;
+    while (x !== to.x) {
+      x += xs;
+      if (p1 >= 0) {
+        y += ys;
+        p1 -= 2 * dx;
+      }
+      if (p2 >= 0) {
+        z += zs;
+        p2 -= 2 * dx;
+      }
+      p1 += 2 * dy;
+      p2 += 2 * dz;
+      points.push({ x, y, z });
+    }
+  } else if (dy >= dx && dy >= dz) {
+    let p1 = 2 * dx - dy;
+    let p2 = 2 * dz - dy;
+    while (y !== to.y) {
+      y += ys;
+      if (p1 >= 0) {
+        x += xs;
+        p1 -= 2 * dy;
+      }
+      if (p2 >= 0) {
+        z += zs;
+        p2 -= 2 * dy;
+      }
+      p1 += 2 * dx;
+      p2 += 2 * dz;
+      points.push({ x, y, z });
+    }
+  } else {
+    let p1 = 2 * dy - dz;
+    let p2 = 2 * dx - dz;
+    while (z !== to.z) {
+      z += zs;
+      if (p1 >= 0) {
+        y += ys;
+        p1 -= 2 * dz;
+      }
+      if (p2 >= 0) {
+        x += xs;
+        p2 -= 2 * dz;
+      }
+      p1 += 2 * dy;
+      p2 += 2 * dx;
+      points.push({ x, y, z });
+    }
+  }
+  return points;
 }
 
 export class EditorApi implements CubeEditApi {
@@ -733,7 +833,7 @@ export class EditorApi implements CubeEditApi {
           project: ['getInfo', 'create'],
           assets: ['list', 'get', 'create', 'update', 'duplicate', 'delete', 'select', 'setTexture'],
           layers: ['list', 'create', 'rename', 'setVisibility', 'reorder', 'delete', 'setActive', 'setDimInactive'],
-          cubes: ['get', 'set', 'remove', 'fillBox', 'fillHollowBox', 'clearBox', 'clearLayer'],
+          cubes: ['get', 'set', 'remove', 'fillBox', 'fillHollowBox', 'drawLine', 'copyBox', 'clearBox', 'clearLayer'],
           history: ['undo', 'redo', 'batch'],
           viewport: ['getCamera', 'setCamera', 'setCameraPreset', 'captureScreenshot'],
           io: ['exportJson', 'importJson', 'exportGlb'],
@@ -800,7 +900,22 @@ export class EditorApi implements CubeEditApi {
         if (name === null) {
           return this.recordFailure('INVALID_ARGUMENT', 'name must be a string.');
         }
-        const result = this.store.createNewProject(input.size, name);
+        if (
+          input.includeDefaultAsset !== undefined &&
+          typeof input.includeDefaultAsset !== 'boolean'
+        ) {
+          return this.recordFailure('INVALID_ARGUMENT', 'includeDefaultAsset must be a boolean.');
+        }
+        if (
+          input.dimInactiveLayers !== undefined &&
+          typeof input.dimInactiveLayers !== 'boolean'
+        ) {
+          return this.recordFailure('INVALID_ARGUMENT', 'dimInactiveLayers must be a boolean.');
+        }
+        const result = this.store.createNewProject(input.size, name, {
+          includeDefaultAsset: input.includeDefaultAsset,
+          dimInactiveLayers: input.dimInactiveLayers
+        });
         if (!result.ok) {
           return this.recordFailure(
             'OUT_OF_BOUNDS',
@@ -867,9 +982,34 @@ export class EditorApi implements CubeEditApi {
         const updated = this.store.getProjectData().assets.get(assetId)!;
         return ok(this.toAssetDto(updated));
       }),
-    duplicate: (assetId) =>
+    duplicate: (assetId, patch) =>
       this.wrapSync(() => {
-        const newId = this.store.duplicateAsset(assetId);
+        if (!this.store.getProjectData().assets.has(assetId)) {
+          return this.recordFailure('ASSET_NOT_FOUND', `Asset not found: ${String(assetId)}`, {
+            assetId
+          });
+        }
+        let validatedPatch:
+          | {
+              readonly name?: string;
+              readonly color?: string;
+              readonly opacity?: number;
+              readonly shape?: AssetShape;
+              readonly rotation?: Partial<AssetRotation>;
+              readonly keys?: Partial<CubeAssetKeys>;
+            }
+          | undefined;
+        if (patch !== undefined) {
+          if (!isRecord(patch)) {
+            return this.recordFailure('INVALID_ARGUMENT', 'Patch must be an object.');
+          }
+          const validated = this.validateAssetFields(patch, false);
+          if (!validated.ok) {
+            return validated;
+          }
+          validatedPatch = validated.data;
+        }
+        const newId = this.store.duplicateAsset(assetId, validatedPatch);
         if (!newId) {
           return this.recordFailure('ASSET_NOT_FOUND', `Asset not found: ${String(assetId)}`, {
             assetId
@@ -1407,6 +1547,158 @@ export class EditorApi implements CubeEditApi {
         this.store.applyBatchCubeChanges('API Fill Hollow Box', diffs);
         return ok({ layerId, changedCount: diffs.length });
       }),
+    drawLine: (input) =>
+      this.wrapSync(() => {
+        if (!isRecord(input) || hasForbiddenKeys(input)) {
+          return this.recordFailure('INVALID_ARGUMENT', 'Input must be an object.');
+        }
+        const resolvedLayer = this.resolveTargetLayerId(input.layerId);
+        if (!resolvedLayer.ok) {
+          return resolvedLayer;
+        }
+        if (!isIntegerCoord(input.from) || !isIntegerCoord(input.to)) {
+          return this.recordFailure(
+            'INVALID_ARGUMENT',
+            'from and to must have integer x, y, z coordinates.'
+          );
+        }
+        const project = this.store.getProjectData();
+        const maxSize = project.maxSize;
+        if (!isWithinBounds(input.from, maxSize)) {
+          return this.recordFailure('OUT_OF_BOUNDS', 'Line start (from) is out of project bounds.', {
+            coord: input.from,
+            maxSize
+          });
+        }
+        if (!isWithinBounds(input.to, maxSize)) {
+          return this.recordFailure('OUT_OF_BOUNDS', 'Line end (to) is out of project bounds.', {
+            coord: input.to,
+            maxSize
+          });
+        }
+        if (typeof input.assetId !== 'string' || !project.assets.has(input.assetId)) {
+          return this.recordFailure(
+            'ASSET_NOT_FOUND',
+            `Asset not found: ${String(input.assetId)}`,
+            { assetId: input.assetId }
+          );
+        }
+
+        const layerId = resolvedLayer.data;
+        const layerMap = project.layerCubes.get(layerId);
+        const points = rasterizeLine3D(input.from, input.to);
+        const diffs: CubeDiff[] = [];
+
+        for (const coord of points) {
+          const key = toCoordKey(coord);
+          const prevAssetId = layerMap?.get(key) ?? null;
+          if (prevAssetId !== input.assetId) {
+            diffs.push({
+              layerId,
+              key,
+              coord,
+              prevAssetId,
+              nextAssetId: input.assetId
+            });
+          }
+        }
+
+        this.store.applyBatchCubeChanges('API Draw Line', diffs);
+        return ok({ layerId, changedCount: diffs.length, pointCount: points.length });
+      }),
+    copyBox: (input) =>
+      this.wrapSync(() => {
+        if (!isRecord(input) || hasForbiddenKeys(input)) {
+          return this.recordFailure('INVALID_ARGUMENT', 'Input must be an object.');
+        }
+        const resolvedSource = this.resolveTargetLayerId(input.sourceLayerId);
+        if (!resolvedSource.ok) {
+          return resolvedSource;
+        }
+        const resolvedTarget = this.resolveTargetLayerId(
+          input.targetLayerId ?? resolvedSource.data
+        );
+        if (!resolvedTarget.ok) {
+          return resolvedTarget;
+        }
+        const bounds = this.validateBoxBounds(input.min, input.max);
+        if (!bounds.ok) {
+          return bounds;
+        }
+        if (!isIntegerCoord(input.offset)) {
+          return this.recordFailure(
+            'INVALID_ARGUMENT',
+            'offset must have integer x, y, z values.'
+          );
+        }
+        if (input.skipEmpty !== undefined && typeof input.skipEmpty !== 'boolean') {
+          return this.recordFailure('INVALID_ARGUMENT', 'skipEmpty must be a boolean.');
+        }
+
+        const project = this.store.getProjectData();
+        const maxSize = project.maxSize;
+        const { min, max } = bounds.data;
+        const offset = input.offset;
+        const targetMin: GridCoord = {
+          x: min.x + offset.x,
+          y: min.y + offset.y,
+          z: min.z + offset.z
+        };
+        const targetMax: GridCoord = {
+          x: max.x + offset.x,
+          y: max.y + offset.y,
+          z: max.z + offset.z
+        };
+        if (!isWithinBounds(targetMin, maxSize) || !isWithinBounds(targetMax, maxSize)) {
+          return this.recordFailure(
+            'OUT_OF_BOUNDS',
+            'Copy destination bounds exceed project bounds.',
+            { targetMin, targetMax, maxSize }
+          );
+        }
+
+        const sourceLayerId = resolvedSource.data;
+        const targetLayerId = resolvedTarget.data;
+        const skipEmpty = input.skipEmpty ?? true;
+        const sourceMap = project.layerCubes.get(sourceLayerId);
+        const targetMap = project.layerCubes.get(targetLayerId);
+
+        // Snapshot source box before computing diffs so overlapping same-layer copies are deterministic
+        const snapshotEntries: { readonly dst: GridCoord; readonly srcAssetId: AssetId | null }[] = [];
+        for (let y = min.y; y <= max.y; y += 1) {
+          for (let z = min.z; z <= max.z; z += 1) {
+            for (let x = min.x; x <= max.x; x += 1) {
+              const srcKey = `${x},${y},${z}`;
+              const srcAssetId = sourceMap?.get(srcKey) ?? null;
+              if (skipEmpty && srcAssetId === null) {
+                continue;
+              }
+              snapshotEntries.push({
+                dst: { x: x + offset.x, y: y + offset.y, z: z + offset.z },
+                srcAssetId
+              });
+            }
+          }
+        }
+
+        const diffs: CubeDiff[] = [];
+        for (const entry of snapshotEntries) {
+          const dstKey = toCoordKey(entry.dst);
+          const prevAssetId = targetMap?.get(dstKey) ?? null;
+          if (prevAssetId !== entry.srcAssetId) {
+            diffs.push({
+              layerId: targetLayerId,
+              key: dstKey,
+              coord: entry.dst,
+              prevAssetId,
+              nextAssetId: entry.srcAssetId
+            });
+          }
+        }
+
+        this.store.applyBatchCubeChanges('API Copy Box', diffs);
+        return ok({ sourceLayerId, targetLayerId, changedCount: diffs.length });
+      }),
     clearBox: (input) =>
       this.wrapSync(() => {
         if (!isRecord(input) || hasForbiddenKeys(input)) {
@@ -1585,9 +1877,13 @@ export class EditorApi implements CubeEditApi {
         if (!this.viewportAdapter) {
           return fail('VIEWPORT_UNAVAILABLE', '3D viewport is not mounted or unavailable.');
         }
+        if (options !== undefined && (!isRecord(options) || hasForbiddenKeys(options))) {
+          return fail('INVALID_ARGUMENT', 'Screenshot options must be an object.');
+        }
         const width = options?.width ?? DEFAULT_SCREENSHOT_SIZE;
         const height = options?.height ?? DEFAULT_SCREENSHOT_SIZE;
         const includeGrid = options?.includeGrid ?? false;
+        const showAxes = options?.showAxes ?? false;
         if (
           !Number.isInteger(width) ||
           width < MIN_SCREENSHOT_SIZE ||
@@ -1605,7 +1901,39 @@ export class EditorApi implements CubeEditApi {
         if (typeof includeGrid !== 'boolean') {
           return fail('INVALID_ARGUMENT', 'includeGrid must be a boolean.');
         }
-        const dataUrl = await this.viewportAdapter.captureScreenshot({ width, height, includeGrid });
+        if (typeof showAxes !== 'boolean') {
+          return fail('INVALID_ARGUMENT', 'showAxes must be a boolean.');
+        }
+        let background: string | undefined;
+        if (options?.background !== undefined) {
+          if (typeof options.background !== 'string') {
+            return fail(
+              'INVALID_ARGUMENT',
+              "background must be a #rrggbb hex color or 'transparent'."
+            );
+          }
+          const trimmed = options.background.trim().toLowerCase();
+          if (trimmed === 'transparent') {
+            background = 'transparent';
+          } else {
+            const normalized = normalizeHexColor(trimmed);
+            if (!normalized || !trimmed.startsWith('#')) {
+              return fail(
+                'INVALID_ARGUMENT',
+                `Invalid screenshot background: ${options.background}. Expected #rrggbb or 'transparent'.`,
+                { background: options.background }
+              );
+            }
+            background = normalized;
+          }
+        }
+        const dataUrl = await this.viewportAdapter.captureScreenshot({
+          width,
+          height,
+          includeGrid,
+          ...(background !== undefined ? { background } : {}),
+          showAxes
+        });
         if (!dataUrl) {
           return fail('VIEWPORT_UNAVAILABLE', 'Failed to capture 3D viewport screenshot.');
         }

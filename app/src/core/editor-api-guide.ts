@@ -64,10 +64,10 @@ const GUIDE_ENTRIES: Readonly<Record<GuideTopic, GuideEntry>> = {
       '',
       '## Recommended AI Workflow',
       '1. Call `getCapabilities()` and `project.getInfo()` to check grid bounds and OPFS availability.',
-      '2. Optionally call `project.create({ size, name })` (runs immediately without confirm dialogs).',
-      '3. Create categorized color-coded assets (`assets.create`) — textures are optional.',
-      '4. Wrap bulk placement inside `history.batch(() => { ... }, { label })` using `cubes.fillBox`, `cubes.fillHollowBox`, and `cubes.set`.',
-      '5. Move camera (`viewport.setCameraPreset(\'isometric\')`) and inspect via `await viewport.captureScreenshot()`.',
+      '2. Optionally call `project.create({ size, name, includeDefaultAsset: false, dimInactiveLayers: false })` (runs immediately without confirm dialogs).',
+      '3. Create categorized color-coded assets (`assets.create` / `assets.duplicate(id, patch)`) — textures are optional.',
+      '4. Wrap bulk placement inside `history.batch(() => { ... }, { label })` using `cubes.fillBox`, `cubes.fillHollowBox`, `cubes.drawLine`, `cubes.copyBox`, and `cubes.set`.',
+      '5. Move camera (`viewport.setCameraPreset(\'isometric\')`) and inspect via `await viewport.captureScreenshot({ background?, showAxes? })`.',
       '6. Persist or export via `opfs.saveProject()`, `io.exportJson()`, or `io.exportGlb()`.',
       '',
       '## Detailed Topics',
@@ -125,12 +125,12 @@ const GUIDE_ENTRIES: Readonly<Record<GuideTopic, GuideEntry>> = {
       '# Project API',
       '',
       '- `project.getInfo()` → `{ projectId, projectName, maxSize, isDirty, activeLayerId, selectedAssetId, activeTool, dimInactiveLayers, canUndo, canRedo, totalCubeCount, layerCounts }`.',
-      '- `project.create({ size: { x, y, z }, name? })` → Resets editor state immediately (no discard confirmation dialog) and resets the 3D slice grid. Cannot be called inside `history.batch()`.'
+      '- `project.create({ size: { x, y, z }, name?, includeDefaultAsset?, dimInactiveLayers? })` → Resets editor state immediately (no discard confirmation dialog) and resets the 3D slice grid. Defaults: `includeDefaultAsset: true`, `dimInactiveLayers: true`. Pass `includeDefaultAsset: false` to start with 0 assets (`selectedAssetId: null`) and `dimInactiveLayers: false` to render all layers at full opacity. Cannot be called inside `history.batch()`.'
     ].join('\n'),
     examples: [
       {
-        title: 'Create a 32x16x32 project',
-        code: 'const res = window.cubeEdit.project.create({ size: { x: 32, y: 16, z: 32 }, name: "Cliff" });'
+        title: 'Create a 32x16x32 project ready for clean AI generation',
+        code: 'const res = window.cubeEdit.project.create({ size: { x: 32, y: 16, z: 32 }, name: "Cliff", includeDefaultAsset: false, dimInactiveLayers: false });'
       }
     ]
   },
@@ -143,21 +143,43 @@ const GUIDE_ENTRIES: Readonly<Record<GuideTopic, GuideEntry>> = {
       '- `assets.list()` / `assets.get(assetId)`',
       '- `assets.create({ name, color?, opacity?, shape?, rotation?, keys?, select? })` → Returns full `AssetDto` with generated `id`.',
       '- `assets.update(assetId, patch)` → Partial update (`name`, `color`, `opacity`, `shape`, `rotation`, `keys`).',
-      '- `assets.duplicate(assetId)` → Clones all properties (including texture refcount) right below the source asset.',
+      '- `assets.duplicate(assetId, patch?)` → Clones all properties (including texture refcount) right below the source asset in a single Undo step. Optional `patch` overrides `name`, `color`, `opacity`, `shape`, `rotation`, and/or `keys`.',
       '- `assets.delete(assetId)` → Removes the asset and all cubes referencing it (Undoable).',
       '- `assets.select(assetId)` → Selects the asset in the editor UI.',
-      '- `assets.setTexture(assetId, input | null)` → Async; see topic `textures`.'
+      '- `assets.setTexture(assetId, input | null)` → Async; see topic `textures`.',
+      '',
+      '## Prism Base Orientation & Rotation Quick Reference',
+      'At rotation `{ x: 0, y: 0, z: 0 }`, a `prism` fits inside `[-0.5, +0.5]^3` with these 5 face normals:',
+      '- Bottom cap: `(0, -1, 0)` (`-Y`), Top cap: `(0, +1, 0)` (`+Y`)',
+      '- Back face: `(0, 0, -1)` (`-Z`), Left face: `(-1, 0, 0)` (`-X`)',
+      '- Hypotenuse (sloped) face: `(+1/√2, 0, +1/√2)` (facing `+X, +Z`)',
+      '',
+      'Common Euler `XYZ` degree presets (flat bottom `-Y` for ramps/roofs, or vertical wall corners):',
+      '| Intended Orientation | Hypotenuse Normal | `rotation` (`XYZ`) |',
+      '| --- | --- | --- |',
+      '| Vertical corner (back-left `-X, -Z` solid) | `(+X, +Z)` | `{ x: 0, y: 0, z: 0 }` |',
+      '| Vertical corner (front-left `-X, +Z` solid) | `(+X, -Z)` | `{ x: 0, y: 90, z: 0 }` |',
+      '| Vertical corner (front-right `+X, +Z` solid) | `(-X, -Z)` | `{ x: 0, y: 180, z: 0 }` |',
+      '| Vertical corner (back-right `+X, -Z` solid) | `(-X, +Z)` | `{ x: 0, y: 270, z: 0 }` |',
+      '| Roof / ramp sloping down toward `+Z` (high at `-Z`) | `(0, +Y, +Z)` | `{ x: 0, y: 0, z: 90 }` |',
+      '| Roof / ramp sloping down toward `-Z` (high at `+Z`) | `(0, +Y, -Z)` | `{ x: 0, y: 180, z: 90 }` |',
+      '| Roof / ramp sloping down toward `+X` (high at `-X`) | `(+X, +Y, 0)` | `{ x: 270, y: 0, z: 0 }` |',
+      '| Roof / ramp sloping down toward `-X` (high at `+X`) | `(-X, +Y, 0)` | `{ x: 90, y: 180, z: 0 }` |'
     ].join('\n'),
     examples: [
       {
-        title: 'Create a rotated prism roof asset',
+        title: 'Create a sloped prism roof and duplicate opposite slope in one call',
         code: [
-          'const roof = window.cubeEdit.assets.create({',
-          '  name: "Roof",',
+          'const roofSouth = window.cubeEdit.assets.create({',
+          '  name: "Roof South",',
           '  color: "#b85c38",',
           '  shape: "prism",',
-          '  rotation: { x: 0, y: 180, z: 0 },',
+          '  rotation: { x: 0, y: 0, z: 90 },',
           '  keys: { key0: "structure", key1: "roof" }',
+          '});',
+          'const roofNorth = window.cubeEdit.assets.duplicate(roofSouth.data.id, {',
+          '  name: "Roof North",',
+          '  rotation: { x: 0, y: 180, z: 90 }',
           '});'
         ].join('\n')
       }
@@ -218,6 +240,8 @@ const GUIDE_ENTRIES: Readonly<Record<GuideTopic, GuideEntry>> = {
       '- `cubes.remove({ layerId?, coords: [{ x, y, z }, ...] })`',
       '- `cubes.fillBox({ layerId?, min, max, assetId })`',
       '- `cubes.fillHollowBox({ layerId?, min, max, assetId, includeFloor?, includeCeiling? })` (defaults: `includeFloor: true`, `includeCeiling: false`)',
+      '- `cubes.drawLine({ layerId?, from, to, assetId })` → Deterministic 3D integer line inclusive of both endpoints (single Undo step).',
+      '- `cubes.copyBox({ sourceLayerId?, targetLayerId?, min, max, offset, skipEmpty? })` → Copies a box using a pre-read source snapshot (safe for overlapping regions and cross-layer copies; `skipEmpty` defaults to `true` so empty source cells preserve existing destination cubes; pass `skipEmpty: false` to clear them).',
       '- `cubes.clearBox({ layerId?, min, max })`',
       '- `cubes.clearLayer({ layerId? })`',
       '',
@@ -225,10 +249,11 @@ const GUIDE_ENTRIES: Readonly<Record<GuideTopic, GuideEntry>> = {
     ].join('\n'),
     examples: [
       {
-        title: 'Fill a ground slab and query a sub-region',
+        title: 'Fill ground, draw a diagonal beam, and copy a window box',
         code: [
           'window.cubeEdit.cubes.fillBox({ min: { x: 0, y: 0, z: 0 }, max: { x: 15, y: 0, z: 15 }, assetId: groundId });',
-          'const slice = window.cubeEdit.cubes.get({ layerId: "all", bounds: { min: { x: 0, y: 0, z: 0 }, max: { x: 4, y: 4, z: 4 } } });'
+          'window.cubeEdit.cubes.drawLine({ from: { x: 1, y: 1, z: 1 }, to: { x: 6, y: 4, z: 6 }, assetId: beamId });',
+          'window.cubeEdit.cubes.copyBox({ min: { x: 1, y: 1, z: 0 }, max: { x: 3, y: 3, z: 0 }, offset: { x: 5, y: 0, z: 0 } });'
         ].join('\n')
       }
     ]
@@ -264,16 +289,22 @@ const GUIDE_ENTRIES: Readonly<Record<GuideTopic, GuideEntry>> = {
       '',
       '- `viewport.getCamera()` → `{ position: { x, y, z }, target: { x, y, z } }`.',
       '- `viewport.setCamera({ position, target })` → Moves immediately without damping delay.',
-      '- `viewport.setCameraPreset(preset)` → `preset` is `isometric | front | back | left | right | top`.',
-      '- `await viewport.captureScreenshot({ width?, height?, includeGrid? })` → Flushes pending render and returns PNG Data URL (`width`/`height` integers `64..2048`, default `512`).',
+      '- `viewport.setCameraPreset(preset)` → Moves camera to look toward project center `(maxX/2, maxY/2, maxZ/2)` from:',
+      '  - `isometric`: `(+X, +Y, +Z)` looking toward center (`x = 0` is back-left wall, `z = 0` is back-right wall)',
+      '  - `front`: `+Z` looking toward `-Z` (`x = 0` is screen left)',
+      '  - `back`: `-Z` looking toward `+Z`',
+      '  - `left`: `-X` looking toward `+X`',
+      '  - `right`: `+X` looking toward `-X`',
+      '  - `top`: `+Y` looking straight down `-Y` (slight `+Z` offset so `-Z` is screen up)',
+      '- `await viewport.captureScreenshot({ width?, height?, includeGrid?, background?, showAxes? })` → Flushes pending render and returns PNG Data URL (`width`/`height` integers `64..2048`, default `512`; `includeGrid` default `false`; `background` optional `#rrggbb` or `"transparent"`; `showAxes` default `false` draws RGB world-origin `(0, 0, 0)` axes: X=red, Y=green, Z=blue).',
       '- Returns `VIEWPORT_UNAVAILABLE` if the 3D viewport is not mounted or rendering is unavailable.'
     ].join('\n'),
     examples: [
       {
-        title: 'Switch to isometric view and capture PNG',
+        title: 'Switch to isometric view and capture PNG with white background and axes',
         code: [
           'window.cubeEdit.viewport.setCameraPreset("isometric");',
-          'const shot = await window.cubeEdit.viewport.captureScreenshot({ width: 512, height: 512, includeGrid: false });'
+          'const shot = await window.cubeEdit.viewport.captureScreenshot({ width: 512, height: 512, includeGrid: false, background: "#ffffff", showAxes: true });'
         ].join('\n')
       }
     ]

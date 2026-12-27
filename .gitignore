@@ -24,5 +24,6 @@ Thumbs.db
 .idea/
 .serena/
 
-# mk-tester local execution artifacts
+# mk-tester / mk-design local ephemeral artifacts
 /.runner/
+/.chg/

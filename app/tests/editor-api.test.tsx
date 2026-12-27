@@ -626,4 +626,368 @@ describe('EditorApi (CHG-0008 / R005)', () => {
 
     expect(store.getSnapshot()).toBe(before);
   });
+
+  it('reports apiVersion 1.1.0, drawLine/copyBox capabilities, and prism/camera guidance (AC-06 / QA-01, QA-02)', () => {
+    const { api } = createHarness();
+    const caps = api.getCapabilities();
+    expect(caps.ok).toBe(true);
+    if (!caps.ok) return;
+    expect(caps.data.apiVersion).toBe('1.1.0');
+    expect(caps.data.namespaces.cubes).toContain('drawLine');
+    expect(caps.data.namespaces.cubes).toContain('copyBox');
+
+    const assetsGuide = api.getGuide('assets');
+    expect(assetsGuide.ok).toBe(true);
+    if (!assetsGuide.ok) return;
+    expect(assetsGuide.data.apiVersion).toBe('1.1.0');
+    expect(assetsGuide.data.markdown).toContain('(+1/√2, 0, +1/√2)');
+    expect(assetsGuide.data.markdown).toContain('{ x: 0, y: 0, z: 90 }');
+    expect(assetsGuide.data.markdown).toContain('{ x: 90, y: 180, z: 0 }');
+    expect(assetsGuide.data.markdown).toContain('assets.duplicate(assetId, patch?)');
+
+    const viewportGuide = api.getGuide('viewport');
+    expect(viewportGuide.ok).toBe(true);
+    if (!viewportGuide.ok) return;
+    expect(viewportGuide.data.markdown).toContain('(+X, +Y, +Z)');
+    expect(viewportGuide.data.markdown).toContain('background');
+    expect(viewportGuide.data.markdown).toContain('showAxes');
+  });
+
+  it('supports project.create includeDefaultAsset and dimInactiveLayers options (AC-08 / QA-03, QA-04)', () => {
+    const { api } = createHarness();
+    const custom = api.project.create({
+      size: { x: 12, y: 8, z: 12 },
+      name: 'EmptyStart',
+      includeDefaultAsset: false,
+      dimInactiveLayers: false
+    });
+    expect(custom.ok).toBe(true);
+    if (!custom.ok) return;
+    expect(custom.data.selectedAssetId).toBeNull();
+    expect(custom.data.dimInactiveLayers).toBe(false);
+    const list = api.assets.list();
+    expect(list.ok && list.data).toHaveLength(0);
+
+    // Defaults remain backward-compatible when omitted
+    const defaults = api.project.create({ size: { x: 8, y: 8, z: 8 }, name: 'Defaults' });
+    expect(defaults.ok).toBe(true);
+    if (!defaults.ok) return;
+    expect(defaults.data.selectedAssetId).toBe('asset-1');
+    expect(defaults.data.dimInactiveLayers).toBe(true);
+    const defaultList = api.assets.list();
+    expect(defaultList.ok && defaultList.data).toHaveLength(1);
+
+    // Non-boolean option rejected without mutating state
+    const badInclude = api.project.create({
+      size: { x: 4, y: 4, z: 4 },
+      includeDefaultAsset: 'no' as unknown as boolean
+    });
+    expect(badInclude.ok).toBe(false);
+    if (!badInclude.ok) expect(badInclude.error.code).toBe('INVALID_ARGUMENT');
+
+    const badDim = api.project.create({
+      size: { x: 4, y: 4, z: 4 },
+      dimInactiveLayers: 0 as unknown as boolean
+    });
+    expect(badDim.ok).toBe(false);
+    if (!badDim.ok) expect(badDim.error.code).toBe('INVALID_ARGUMENT');
+    const infoAfterBad = api.project.getInfo();
+    expect(infoAfterBad.ok && infoAfterBad.data.projectName).toBe('Defaults');
+  });
+
+  it('duplicates assets with optional patch in a single undoable step (AC-07 / QA-05, QA-06)', async () => {
+    const { api } = createHarness();
+    const base = api.assets.create({
+      name: 'Roof',
+      color: '#b85c38',
+      shape: 'prism',
+      rotation: { x: 0, y: 0, z: 90 },
+      keys: { key0: 'structure', key1: 'roof' }
+    });
+    expect(base.ok).toBe(true);
+    if (!base.ok) return;
+
+    const tex = await api.assets.setTexture(base.data.id, { fileName: 'tile.png', data: PNG_BYTES });
+    expect(tex.ok).toBe(true);
+
+    const dupPatched = api.assets.duplicate(base.data.id, {
+      name: 'Roof North',
+      color: '#a04e2c',
+      rotation: { y: 180 },
+      keys: { key2: 'north' }
+    });
+    expect(dupPatched.ok).toBe(true);
+    if (!dupPatched.ok) return;
+    expect(dupPatched.data.name).toBe('Roof North');
+    expect(dupPatched.data.color).toBe('#a04e2c');
+    expect(dupPatched.data.shape).toBe('prism');
+    expect(dupPatched.data.rotation).toEqual({ x: 0, y: 180, z: 90 });
+    expect(dupPatched.data.keys.key0).toBe('structure');
+    expect(dupPatched.data.keys.key1).toBe('roof');
+    expect(dupPatched.data.keys.key2).toBe('north');
+    expect(dupPatched.data.hasTexture).toBe(true);
+
+    // Single undo removes the duplicated asset cleanly
+    expect(api.history.undo().ok).toBe(true);
+    expect(api.assets.get(dupPatched.data.id).ok).toBe(false);
+    expect(api.history.redo().ok).toBe(true);
+    expect(api.assets.get(dupPatched.data.id).ok).toBe(true);
+
+    // Invalid patch / forbidden key leaves state untouched
+    const countBefore = api.assets.list();
+    const badColor = api.assets.duplicate(base.data.id, { color: 'invalid' });
+    expect(badColor.ok).toBe(false);
+    if (!badColor.ok) expect(badColor.error.code).toBe('INVALID_ARGUMENT');
+
+    const protoPatch = JSON.parse('{"__proto__":{"polluted":true},"name":"Bad"}');
+    const badProto = api.assets.duplicate(base.data.id, protoPatch);
+    expect(badProto.ok).toBe(false);
+    if (!badProto.ok) expect(badProto.error.code).toBe('INVALID_ARGUMENT');
+
+    const countAfter = api.assets.list();
+    expect(countAfter.ok && countBefore.ok && countAfter.data.length).toBe(
+      countBefore.ok ? countBefore.data.length : -1
+    );
+  });
+
+  it('draws 3D lines deterministically with single Undo and strict validation (AC-09 / QA-07, QA-08)', () => {
+    const { api } = createHarness();
+    const wood = api.assets.create({ name: 'Wood', color: '#8b5a2b' });
+    expect(wood.ok).toBe(true);
+    if (!wood.ok) return;
+
+    const line = api.cubes.drawLine({
+      from: { x: 1, y: 1, z: 1 },
+      to: { x: 5, y: 3, z: 4 },
+      assetId: wood.data.id
+    });
+    expect(line.ok).toBe(true);
+    if (!line.ok) return;
+    expect(line.data.changedCount).toBe(5);
+
+    const placed = api.cubes.get();
+    expect(placed.ok).toBe(true);
+    if (!placed.ok) return;
+    const coords = placed.data.cubes.map((c) => `${c.x},${c.y},${c.z}`);
+    expect(coords).toContain('1,1,1');
+    expect(coords).toContain('5,3,4');
+
+    // Single undo removes all line cubes
+    expect(api.history.undo().ok).toBe(true);
+    const afterLineUndo = api.cubes.get();
+    expect(afterLineUndo.ok && afterLineUndo.data.count).toBe(0);
+
+    // Single-point boundary (from === to)
+    const dot = api.cubes.drawLine({
+      from: { x: 2, y: 2, z: 2 },
+      to: { x: 2, y: 2, z: 2 },
+      assetId: wood.data.id
+    });
+    expect(dot.ok && dot.data.changedCount).toBe(1);
+
+    // Y-dominant and Z-dominant negative-direction lines
+    const yLine = api.cubes.drawLine({
+      from: { x: 3, y: 6, z: 3 },
+      to: { x: 2, y: 1, z: 2 },
+      assetId: wood.data.id
+    });
+    expect(yLine.ok && yLine.data.pointCount).toBe(6);
+
+    const zLine = api.cubes.drawLine({
+      from: { x: 4, y: 2, z: 8 },
+      to: { x: 3, y: 3, z: 3 },
+      assetId: wood.data.id
+    });
+    expect(zLine.ok && zLine.data.pointCount).toBe(6);
+    expect(api.history.undo().ok).toBe(true);
+    expect(api.history.undo().ok).toBe(true);
+
+    // Error cases leave state untouched
+    const oob = api.cubes.drawLine({
+      from: { x: 0, y: 0, z: 0 },
+      to: { x: 16, y: 0, z: 0 },
+      assetId: wood.data.id
+    });
+    expect(oob.ok).toBe(false);
+    if (!oob.ok) expect(oob.error.code).toBe('OUT_OF_BOUNDS');
+
+    const badAsset = api.cubes.drawLine({
+      from: { x: 0, y: 0, z: 0 },
+      to: { x: 2, y: 0, z: 0 },
+      assetId: 'missing-asset'
+    });
+    expect(badAsset.ok).toBe(false);
+    if (!badAsset.ok) expect(badAsset.error.code).toBe('ASSET_NOT_FOUND');
+
+    const badLayer = api.cubes.drawLine({
+      layerId: 'missing-layer',
+      from: { x: 0, y: 0, z: 0 },
+      to: { x: 2, y: 0, z: 0 },
+      assetId: wood.data.id
+    });
+    expect(badLayer.ok).toBe(false);
+    if (!badLayer.ok) expect(badLayer.error.code).toBe('LAYER_NOT_FOUND');
+
+    const afterErrors = api.cubes.get();
+    expect(afterErrors.ok && afterErrors.data.count).toBe(1);
+  });
+
+  it('copies boxes across overlapping regions and layers with skipEmpty toggle and batch rollback (AC-09 / QA-09..QA-12)', () => {
+    const { api } = createHarness();
+    const a1 = api.assets.create({ name: 'A1', color: '#4488cc' });
+    const a2 = api.assets.create({ name: 'A2', color: '#cc4444' });
+    const layer2 = api.layers.create({ name: 'Layer 2', select: false });
+    expect(a1.ok && a2.ok && layer2.ok).toBe(true);
+    if (!a1.ok || !a2.ok || !layer2.ok) return;
+    const initInfo = api.project.getInfo();
+    expect(initInfo.ok).toBe(true);
+    if (!initInfo.ok) return;
+    const layer1Id = initInfo.data.activeLayerId;
+
+    // Place a sparse pattern in (1..3, 1, 1..2) and an existing cube in destination empty slot
+    api.cubes.set({
+      layerId: layer1Id,
+      cubes: [
+        { x: 1, y: 1, z: 1, assetId: a1.data.id },
+        { x: 2, y: 1, z: 1, assetId: a2.data.id },
+        { x: 3, y: 1, z: 2, assetId: a2.data.id } // sits where (2,1,2) is empty
+      ]
+    });
+
+    // Overlapping same-layer copy shifted by (+1, 0, 0), default skipEmpty: true
+    const overlapCopy = api.cubes.copyBox({
+      sourceLayerId: layer1Id,
+      targetLayerId: layer1Id,
+      min: { x: 1, y: 1, z: 1 },
+      max: { x: 2, y: 1, z: 2 },
+      offset: { x: 1, y: 0, z: 0 }
+    });
+    expect(overlapCopy.ok).toBe(true);
+    const l1After = api.cubes.get({ layerId: layer1Id });
+    expect(l1After.ok).toBe(true);
+    if (!l1After.ok) return;
+    const byCoord = new Map(l1After.data.cubes.map((c) => [`${c.x},${c.y},${c.z}`, c.assetId]));
+    expect(byCoord.get('1,1,1')).toBe(a1.data.id);
+    expect(byCoord.get('2,1,1')).toBe(a1.data.id); // copied from (1,1,1)
+    expect(byCoord.get('3,1,1')).toBe(a2.data.id); // copied from original (2,1,1) snapshot!
+    expect(byCoord.get('3,1,2')).toBe(a2.data.id); // preserved because skipEmpty defaults to true
+
+    // Single undo restores pre-copy state
+    expect(api.history.undo().ok).toBe(true);
+    const l1Restored = api.cubes.get({ layerId: layer1Id });
+    expect(l1Restored.ok && l1Restored.data.count).toBe(3);
+
+    // Cross-layer copy with skipEmpty: false clears empty destination slots
+    api.cubes.set({
+      layerId: layer2.data.id,
+      cubes: [{ x: 2, y: 1, z: 2, assetId: a2.data.id }]
+    });
+    const replaceCopy = api.cubes.copyBox({
+      sourceLayerId: layer1Id,
+      targetLayerId: layer2.data.id,
+      min: { x: 1, y: 1, z: 1 },
+      max: { x: 2, y: 1, z: 2 },
+      offset: { x: 0, y: 0, z: 0 },
+      skipEmpty: false
+    });
+    expect(replaceCopy.ok).toBe(true);
+    const l2After = api.cubes.get({ layerId: layer2.data.id });
+    expect(l2After.ok).toBe(true);
+    if (!l2After.ok) return;
+    const l2Coords = l2After.data.cubes.map((c) => `${c.x},${c.y},${c.z}`);
+    expect(l2Coords).toContain('1,1,1');
+    expect(l2Coords).toContain('2,1,1');
+    expect(l2Coords).not.toContain('2,1,2');
+
+    // Validation errors
+    const oobDest = api.cubes.copyBox({
+      min: { x: 14, y: 0, z: 0 },
+      max: { x: 15, y: 0, z: 0 },
+      offset: { x: 1, y: 0, z: 0 }
+    });
+    expect(oobDest.ok).toBe(false);
+    if (!oobDest.ok) expect(oobDest.error.code).toBe('OUT_OF_BOUNDS');
+
+    const inverted = api.cubes.copyBox({
+      min: { x: 5, y: 0, z: 0 },
+      max: { x: 2, y: 0, z: 0 },
+      offset: { x: 0, y: 0, z: 0 }
+    });
+    expect(inverted.ok).toBe(false);
+    if (!inverted.ok) expect(inverted.error.code).toBe('INVALID_ARGUMENT');
+
+    // Batch rollback rolls back duplicate(patch) + drawLine + copyBox together
+    const beforeBatch = api.cubes.get({ layerId: 'all' });
+    expect(beforeBatch.ok).toBe(true);
+    if (!beforeBatch.ok) return;
+    const beforeBatchCount = beforeBatch.data.count;
+    const failedBatch = api.history.batch(() => {
+      const d = api.assets.duplicate(a1.data.id, { name: 'BatchDup', color: '#112233' });
+      if (!d.ok) return d;
+      api.cubes.drawLine({
+        from: { x: 0, y: 5, z: 0 },
+        to: { x: 3, y: 5, z: 0 },
+        assetId: d.data.id
+      });
+      return api.cubes.copyBox({
+        min: { x: 0, y: 5, z: 0 },
+        max: { x: 3, y: 5, z: 0 },
+        offset: { x: 20, y: 0, z: 0 }
+      });
+    });
+    expect(failedBatch.ok).toBe(false);
+    if (!failedBatch.ok) expect(failedBatch.error.code).toBe('OUT_OF_BOUNDS');
+    const afterFailedBatch = api.cubes.get({ layerId: 'all' });
+    expect(afterFailedBatch.ok && afterFailedBatch.data.count).toBe(beforeBatchCount);
+  });
+
+  it('forwards and validates captureScreenshot background and showAxes options (AC-10 / QA-13, QA-14)', async () => {
+    const { api } = createHarness();
+    const captureSpy = vi.fn(async () => 'data:image/png;base64,ZmFrZQ==');
+    const adapter: ViewportApiAdapter = {
+      getCameraState: () => ({ position: { x: 0, y: 0, z: 10 }, target: { x: 0, y: 0, z: 0 } }),
+      setCameraState: () => {},
+      setCameraPreset: () => ({ position: { x: 0, y: 0, z: 10 }, target: { x: 0, y: 0, z: 0 } }),
+      captureScreenshot: captureSpy,
+      captureThumbnail: async () => null
+    };
+    api.setViewportAdapter(adapter);
+
+    const hexShot = await api.viewport.captureScreenshot({
+      width: 320,
+      height: 240,
+      background: '#FFFFFF',
+      showAxes: true
+    });
+    expect(hexShot.ok).toBe(true);
+    expect(captureSpy).toHaveBeenLastCalledWith({
+      width: 320,
+      height: 240,
+      includeGrid: false,
+      background: '#ffffff',
+      showAxes: true
+    });
+
+    const transparentShot = await api.viewport.captureScreenshot({
+      background: 'transparent'
+    });
+    expect(transparentShot.ok).toBe(true);
+    expect(captureSpy).toHaveBeenLastCalledWith({
+      width: 512,
+      height: 512,
+      includeGrid: false,
+      background: 'transparent',
+      showAxes: false
+    });
+
+    const badBg = await api.viewport.captureScreenshot({ background: 'red' });
+    expect(badBg.ok).toBe(false);
+    if (!badBg.ok) expect(badBg.error.code).toBe('INVALID_ARGUMENT');
+
+    const badAxes = await api.viewport.captureScreenshot({
+      showAxes: 'yes' as unknown as boolean
+    });
+    expect(badAxes.ok).toBe(false);
+    if (!badAxes.ok) expect(badAxes.error.code).toBe('INVALID_ARGUMENT');
+  });
 });

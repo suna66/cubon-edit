@@ -110,7 +110,7 @@ export class ThreeViewport implements ViewportApiAdapter {
   async mount(): Promise<boolean> {
     let renderer: THREE.WebGPURenderer;
     try {
-      renderer = new THREE.WebGPURenderer({ antialias: true });
+      renderer = new THREE.WebGPURenderer({ antialias: true, alpha: true });
       await renderer.init();
     } catch {
       if (!this.disposed) {
@@ -757,10 +757,35 @@ export class ThreeViewport implements ViewportApiAdapter {
     return this.getCameraState();
   }
 
+  private buildWorldAxesOverlay(): THREE.LineSegments {
+    const lenX = Math.max(4, this.currentMaxSize.x + 1);
+    const lenY = Math.max(4, this.currentMaxSize.y + 1);
+    const lenZ = Math.max(4, this.currentMaxSize.z + 1);
+    const positions = new Float32Array([
+      0, 0, 0, lenX, 0, 0,
+      0, 0, 0, 0, lenY, 0,
+      0, 0, 0, 0, 0, lenZ
+    ]);
+    const colors = new Float32Array([
+      0.9, 0.32, 0.32, 0.9, 0.32, 0.32, // X = Red
+      0.37, 0.76, 0.41, 0.37, 0.76, 0.41, // Y = Green
+      0.31, 0.61, 1.0, 0.31, 0.61, 1.0 // Z = Blue
+    ]);
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    const mat = new THREE.LineBasicMaterial({ vertexColors: true });
+    const lines = new THREE.LineSegments(geom, mat);
+    lines.renderOrder = 3;
+    return lines;
+  }
+
   async captureScreenshot(options?: {
     readonly width?: number;
     readonly height?: number;
     readonly includeGrid?: boolean;
+    readonly background?: string;
+    readonly showAxes?: boolean;
   }): Promise<string | null> {
     if (this.disposed || !this.renderer) {
       return null;
@@ -773,10 +798,15 @@ export class ThreeViewport implements ViewportApiAdapter {
     const outWidth = options?.width ?? 512;
     const outHeight = options?.height ?? 512;
     const includeGrid = options?.includeGrid ?? false;
+    const background = options?.background;
+    const showAxes = options?.showAxes ?? false;
 
     const prevGridVisible = this.gridGroup.visible;
     const prevBoundsVisible = this.boundsBoxObj?.visible ?? true;
     const prevHoverVisible = this.hoverMesh.visible;
+    const prevBackground = this.scene.background;
+    const prevClearAlpha = this.renderer.getClearAlpha();
+    let axesOverlay: THREE.LineSegments | null = null;
 
     try {
       this.controls?.update();
@@ -786,6 +816,19 @@ export class ThreeViewport implements ViewportApiAdapter {
           this.boundsBoxObj.visible = false;
         }
         this.hoverMesh.visible = false;
+      }
+
+      if (background === 'transparent') {
+        this.scene.background = null;
+        this.renderer.setClearAlpha(0);
+      } else if (background !== undefined) {
+        this.scene.background = new THREE.Color(background);
+        this.renderer.setClearAlpha(1);
+      }
+
+      if (showAxes) {
+        axesOverlay = this.buildWorldAxesOverlay();
+        this.scene.add(axesOverlay);
       }
 
       const viewWidth = Math.max(1, this.container.clientWidth);
@@ -803,8 +846,12 @@ export class ThreeViewport implements ViewportApiAdapter {
         return null;
       }
 
-      ctx.fillStyle = '#1b1e24';
-      ctx.fillRect(0, 0, outWidth, outHeight);
+      if (background === 'transparent') {
+        ctx.clearRect(0, 0, outWidth, outHeight);
+      } else {
+        ctx.fillStyle = background ?? '#1b1e24';
+        ctx.fillRect(0, 0, outWidth, outHeight);
+      }
 
       // Fit viewport aspect ratio cleanly into target dimensions (letterbox)
       const srcAspect = srcCanvas.width / srcCanvas.height;
@@ -826,6 +873,13 @@ export class ThreeViewport implements ViewportApiAdapter {
     } catch {
       return null;
     } finally {
+      if (axesOverlay) {
+        this.scene.remove(axesOverlay);
+        axesOverlay.geometry.dispose();
+        (axesOverlay.material as THREE.Material).dispose();
+      }
+      this.scene.background = prevBackground;
+      this.renderer.setClearAlpha(prevClearAlpha);
       this.gridGroup.visible = prevGridVisible;
       if (this.boundsBoxObj) {
         this.boundsBoxObj.visible = prevBoundsVisible;

@@ -105,21 +105,40 @@ export class EditorStore {
     this.cachedSnapshot = this.buildSnapshot();
   }
 
-  private buildInitialProject(size: GridSize, name: string): ProjectData {
+  private buildInitialProject(
+    size: GridSize,
+    name: string,
+    options?: {
+      readonly includeDefaultAsset?: boolean;
+      readonly dimInactiveLayers?: boolean;
+    }
+  ): ProjectData {
     this.nextAssetCounter = 1;
     this.nextLayerCounter = 2;
-    const defaultId = `asset-${this.nextAssetCounter}`;
-    const defaultAsset: CubeAsset = {
-      id: defaultId,
-      name: this.dict.assetPanel.defaultAssetName(this.nextAssetCounter),
-      color: DEFAULT_SWATCH_COLORS[0] ?? '#4f86f7',
-      opacity: 100,
-      texture: null,
-      keys: createDefaultAssetKeys(),
-      shape: DEFAULT_ASSET_SHAPE,
-      rotation: createDefaultAssetRotation()
-    };
-    this.nextAssetCounter += 1;
+    const includeDefaultAsset = options?.includeDefaultAsset ?? true;
+    const dimInactiveLayers = options?.dimInactiveLayers ?? true;
+
+    const assets = new Map<AssetId, CubeAsset>();
+    const assetOrder: AssetId[] = [];
+    let selectedAssetId: AssetId | null = null;
+
+    if (includeDefaultAsset) {
+      const defaultId = `asset-${this.nextAssetCounter}`;
+      const defaultAsset: CubeAsset = {
+        id: defaultId,
+        name: this.dict.assetPanel.defaultAssetName(this.nextAssetCounter),
+        color: DEFAULT_SWATCH_COLORS[0] ?? '#4f86f7',
+        opacity: 100,
+        texture: null,
+        keys: createDefaultAssetKeys(),
+        shape: DEFAULT_ASSET_SHAPE,
+        rotation: createDefaultAssetRotation()
+      };
+      this.nextAssetCounter += 1;
+      assets.set(defaultId, defaultAsset);
+      assetOrder.push(defaultId);
+      selectedAssetId = defaultId;
+    }
 
     const defaultLayer: CubeLayer = {
       id: DEFAULT_LAYER_ID,
@@ -127,13 +146,12 @@ export class EditorStore {
       visible: true
     };
 
-    const assets = new Map<AssetId, CubeAsset>([[defaultId, defaultAsset]]);
     const layers = new Map<LayerId, CubeLayer>([[defaultLayer.id, defaultLayer]]);
     const layerCubes = new Map<LayerId, Map<CoordKey, AssetId>>([[defaultLayer.id, new Map()]]);
 
-    this.selectedAssetId = defaultId;
+    this.selectedAssetId = selectedAssetId;
     this.activeLayerId = defaultLayer.id;
-    this.dimInactiveLayers = true;
+    this.dimInactiveLayers = dimInactiveLayers;
 
     return {
       meta: {
@@ -143,7 +161,7 @@ export class EditorStore {
       },
       maxSize: { ...size },
       assets,
-      assetOrder: [defaultId],
+      assetOrder,
       layers,
       layerOrder: [defaultLayer.id],
       layerCubes
@@ -235,7 +253,14 @@ export class EditorStore {
     return this.isDirty();
   }
 
-  createNewProject(size: GridSize, name: string = DEFAULT_PROJECT_NAME): ProjectCreateResult {
+  createNewProject(
+    size: GridSize,
+    name: string = DEFAULT_PROJECT_NAME,
+    options?: {
+      readonly includeDefaultAsset?: boolean;
+      readonly dimInactiveLayers?: boolean;
+    }
+  ): ProjectCreateResult {
     const errors: Partial<Record<'x' | 'y' | 'z', string>> = {};
     for (const axis of ['x', 'y', 'z'] as const) {
       const val = size[axis];
@@ -249,7 +274,7 @@ export class EditorStore {
 
     this.clearHistory();
     this.releaseCurrentProjectTextures();
-    this.project = this.buildInitialProject(size, name);
+    this.project = this.buildInitialProject(size, name, options);
     this.currentStateId = ++this.stateCounter;
     this.savedStateId = this.currentStateId;
     this.emit({ type: 'project-reset', snapshot: this.refreshSnapshot() });
@@ -565,7 +590,15 @@ export class EditorStore {
     return `${baseName} ${suffix}`;
   }
 
-  duplicateAsset(assetId: AssetId): AssetId | null {
+  duplicateAsset(
+    assetId: AssetId,
+    patch?: Partial<
+      Omit<AssetPatch, 'texture' | 'keys' | 'rotation'> & {
+        readonly keys?: Partial<CubeAssetKeys>;
+        readonly rotation?: Partial<AssetRotation>;
+      }
+    >
+  ): AssetId | null {
     const source = this.project.assets.get(assetId);
     if (!source) {
       return null;
@@ -576,10 +609,27 @@ export class EditorStore {
     }
     this.nextAssetCounter = index + 1;
 
+    const cloned = cloneCubeAsset(source);
+    const normalizedColor =
+      patch?.color !== undefined ? (normalizeHexColor(patch.color) ?? cloned.color) : cloned.color;
     const duplicated: CubeAsset = {
-      ...cloneCubeAsset(source),
+      ...cloned,
       id: `asset-${index}`,
-      name: this.generateCopyName(source.name)
+      name:
+        patch?.name !== undefined && patch.name.trim().length > 0
+          ? patch.name.trim()
+          : this.generateCopyName(source.name),
+      color: normalizedColor,
+      opacity: patch?.opacity !== undefined ? clampOpacity(patch.opacity) : cloned.opacity,
+      shape: patch?.shape ?? cloned.shape,
+      rotation: patch?.rotation
+        ? {
+            x: patch.rotation.x ?? cloned.rotation.x,
+            y: patch.rotation.y ?? cloned.rotation.y,
+            z: patch.rotation.z ?? cloned.rotation.z
+          }
+        : cloned.rotation,
+      keys: patch?.keys !== undefined ? sanitizeAssetKeys(patch.keys, cloned.keys) : cloned.keys
     };
     const sourceIdx = this.project.assetOrder.indexOf(assetId);
     const insertIndex = sourceIdx >= 0 ? sourceIdx + 1 : this.project.assetOrder.length;

@@ -90,4 +90,35 @@ describe('geometry-factory (CHG-0007, ADR-0006)', () => {
       }
     }
   });
+
+  it('matches documented prism rotation quick-reference normals for all 4 corners and 4 roof/ramp slopes', () => {
+    const INV_SQRT2 = Math.SQRT1_2;
+    const baseHyp = new THREE.Vector3(INV_SQRT2, 0, INV_SQRT2);
+    const cases: {
+      readonly rotation: { readonly x: 0 | 90 | 180 | 270; readonly y: 0 | 90 | 180 | 270; readonly z: 0 | 90 | 180 | 270 };
+      readonly expectedHyp: readonly [number, number, number];
+    }[] = [
+      // 4 vertical corners
+      { rotation: { x: 0, y: 0, z: 0 }, expectedHyp: [INV_SQRT2, 0, INV_SQRT2] },
+      { rotation: { x: 0, y: 90, z: 0 }, expectedHyp: [INV_SQRT2, 0, -INV_SQRT2] },
+      { rotation: { x: 0, y: 180, z: 0 }, expectedHyp: [-INV_SQRT2, 0, -INV_SQRT2] },
+      { rotation: { x: 0, y: 270, z: 0 }, expectedHyp: [-INV_SQRT2, 0, INV_SQRT2] },
+      // 4 upright roof/ramp slopes
+      { rotation: { x: 0, y: 0, z: 90 }, expectedHyp: [0, INV_SQRT2, INV_SQRT2] },
+      { rotation: { x: 0, y: 180, z: 90 }, expectedHyp: [0, INV_SQRT2, -INV_SQRT2] },
+      { rotation: { x: 270, y: 0, z: 0 }, expectedHyp: [INV_SQRT2, INV_SQRT2, 0] },
+      { rotation: { x: 90, y: 180, z: 0 }, expectedHyp: [-INV_SQRT2, INV_SQRT2, 0] }
+    ];
+
+    for (const c of cases) {
+      const m = new THREE.Matrix4().fromArray(
+        computeCellTransformMatrix({ x: 0, y: 0, z: 0 }, c.rotation)
+      );
+      const rotOnly = new THREE.Matrix3().setFromMatrix4(m);
+      const actual = baseHyp.clone().applyMatrix3(rotOnly);
+      expect(actual.x).toBeCloseTo(c.expectedHyp[0], 5);
+      expect(actual.y).toBeCloseTo(c.expectedHyp[1], 5);
+      expect(actual.z).toBeCloseTo(c.expectedHyp[2], 5);
+    }
+  });
 });
