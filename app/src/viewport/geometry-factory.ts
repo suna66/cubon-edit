@@ -1,4 +1,114 @@
-import type { AssetRotation, AssetShape, GridCoord } from '../model/types.ts';
+import type { AssetRotation, AssetShape, GridCoord, RightAngleDegrees } from '../model/types.ts';
+
+export const PRISM_ORIENTATIONS = [
+  'corner+x+z',
+  'corner+x-z',
+  'corner-x-z',
+  'corner-x+z',
+  'slope+z',
+  'slope-z',
+  'slope+x',
+  'slope-x',
+  'invertedSlope+z',
+  'invertedSlope-z',
+  'invertedSlope+x',
+  'invertedSlope-x'
+] as const;
+
+export type PrismOrientation = (typeof PRISM_ORIENTATIONS)[number];
+
+const PRISM_ORIENTATION_ROTATIONS: Readonly<Record<PrismOrientation, AssetRotation>> = {
+  'corner+x+z': { x: 0, y: 0, z: 0 },
+  'corner+x-z': { x: 0, y: 90, z: 0 },
+  'corner-x-z': { x: 0, y: 180, z: 0 },
+  'corner-x+z': { x: 0, y: 270, z: 0 },
+  'slope+z': { x: 0, y: 0, z: 90 },
+  'slope-z': { x: 0, y: 180, z: 90 },
+  'slope+x': { x: 270, y: 0, z: 0 },
+  'slope-x': { x: 90, y: 180, z: 0 },
+  'invertedSlope+z': { x: 0, y: 0, z: 270 },
+  'invertedSlope-z': { x: 0, y: 180, z: 270 },
+  'invertedSlope+x': { x: 90, y: 0, z: 0 },
+  'invertedSlope-x': { x: 270, y: 180, z: 0 }
+};
+
+const HYP_SIGN_TO_ROTATION: Readonly<Record<string, AssetRotation>> = {
+  '1,0,1': PRISM_ORIENTATION_ROTATIONS['corner+x+z'],
+  '1,0,-1': PRISM_ORIENTATION_ROTATIONS['corner+x-z'],
+  '-1,0,-1': PRISM_ORIENTATION_ROTATIONS['corner-x-z'],
+  '-1,0,1': PRISM_ORIENTATION_ROTATIONS['corner-x+z'],
+  '0,1,1': PRISM_ORIENTATION_ROTATIONS['slope+z'],
+  '0,1,-1': PRISM_ORIENTATION_ROTATIONS['slope-z'],
+  '1,1,0': PRISM_ORIENTATION_ROTATIONS['slope+x'],
+  '-1,1,0': PRISM_ORIENTATION_ROTATIONS['slope-x'],
+  '0,-1,1': PRISM_ORIENTATION_ROTATIONS['invertedSlope+z'],
+  '0,-1,-1': PRISM_ORIENTATION_ROTATIONS['invertedSlope-z'],
+  '1,-1,0': PRISM_ORIENTATION_ROTATIONS['invertedSlope+x'],
+  '-1,-1,0': PRISM_ORIENTATION_ROTATIONS['invertedSlope-x']
+};
+
+export function isPrismOrientation(value: unknown): value is PrismOrientation {
+  return typeof value === 'string' && (PRISM_ORIENTATIONS as readonly string[]).includes(value);
+}
+
+export function resolvePrismOrientation(orientation: PrismOrientation): AssetRotation {
+  const r = PRISM_ORIENTATION_ROTATIONS[orientation];
+  return { x: r.x, y: r.y, z: r.z };
+}
+
+function quantizeUnitSign(v: number): -1 | 0 | 1 {
+  if (v > 0.25) return 1;
+  if (v < -0.25) return -1;
+  return 0;
+}
+
+/**
+ * Returns the sign tuple (nx, ny, nz) in {-1, 0, 1}^3 of a prism's outward hypotenuse normal
+ * for any Euler XYZ 90-degree rotation. Uniquely identifies all 12 prism poses in [-0.5, 0.5]^3.
+ */
+export function getPrismHypotenuseNormalSign(
+  rotation: AssetRotation
+): readonly [-1 | 0 | 1, -1 | 0 | 1, -1 | 0 | 1] {
+  const m = computeCellTransformMatrix({ x: 0, y: 0, z: 0 }, rotation);
+  // Base hypotenuse normal is (INV_SQRT2, 0, INV_SQRT2). Multiply by upper-left 3x3 column-major m.
+  const nx = (m[0]! + m[8]!) * INV_SQRT2;
+  const ny = (m[1]! + m[9]!) * INV_SQRT2;
+  const nz = (m[2]! + m[10]!) * INV_SQRT2;
+  return [quantizeUnitSign(nx), quantizeUnitSign(ny), quantizeUnitSign(nz)];
+}
+
+/**
+ * Computes the canonical Euler XYZ rotation of a prism after applying optional X/Z mirror
+ * followed by right-handed Y-axis rotation (0 | 90 | 180 | 270 degrees).
+ */
+export function transformPrismRotation(
+  rotation: AssetRotation,
+  transform: { readonly mirror?: 'x' | 'z'; readonly rotateY?: RightAngleDegrees }
+): AssetRotation {
+  let [nx, ny, nz] = getPrismHypotenuseNormalSign(rotation);
+  if (transform.mirror === 'x') {
+    nx = (nx === 0 ? 0 : (-nx as -1 | 1));
+  } else if (transform.mirror === 'z') {
+    nz = (nz === 0 ? 0 : (-nz as -1 | 1));
+  }
+
+  const rotY = transform.rotateY ?? 0;
+  let rx = nx;
+  let rz = nz;
+  if (rotY === 90) {
+    rx = nz;
+    rz = nx === 0 ? 0 : (-nx as -1 | 1);
+  } else if (rotY === 180) {
+    rx = nx === 0 ? 0 : (-nx as -1 | 1);
+    rz = nz === 0 ? 0 : (-nz as -1 | 1);
+  } else if (rotY === 270) {
+    rx = nz === 0 ? 0 : (-nz as -1 | 1);
+    rz = nx;
+  }
+
+  const resolved = HYP_SIGN_TO_ROTATION[`${rx},${ny},${rz}`];
+  return resolved ? { x: resolved.x, y: resolved.y, z: resolved.z } : { ...rotation };
+}
 
 export interface IndexedMeshData {
   readonly positions: Float32Array;

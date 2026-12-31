@@ -3,6 +3,9 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type {
   CameraPreset,
   CameraState,
+  FrameBoundsOptions,
+  SetCameraInput,
+  Vec3,
   ViewportApiAdapter
 } from '../core/editor-api.ts';
 import type { LayerCubeHit, ToolEngine } from '../core/tool-engine.ts';
@@ -30,6 +33,69 @@ import { CubeMeshManager } from './cube-mesh-manager.ts';
 import { MaterialRegistry } from './material-registry.ts';
 
 const GRID_BOUND_EPSILON = 1e-4;
+export const DEFAULT_CAMERA_FOV = 50;
+export const MIN_CAMERA_FOV = 15;
+export const MAX_CAMERA_FOV = 120;
+
+const PRESET_DIRECTION_VECTORS: Readonly<Record<CameraPreset, Vec3>> = {
+  isometric: { x: 1.1, y: 0.9, z: 1.25 },
+  front: { x: 0, y: 0.15, z: 1.8 },
+  back: { x: 0, y: 0.15, z: -1.8 },
+  left: { x: -1.8, y: 0.15, z: 0 },
+  right: { x: 1.8, y: 0.15, z: 0 },
+  top: { x: 0, y: 1.9, z: 0.01 }
+};
+
+/**
+ * Pure helper computing a camera pose that frames voxel bounds [min, max + 1]
+ * inside the current vertical/horizontal field of view with a padding multiplier.
+ */
+export function computeFrameBoundsCamera(input: {
+  readonly min: Vec3;
+  readonly max: Vec3;
+  readonly direction?: CameraPreset | Vec3;
+  readonly padding?: number;
+  readonly fov?: number;
+  readonly aspect?: number;
+}): CameraState {
+  const fov = input.fov ?? DEFAULT_CAMERA_FOV;
+  const aspect = Math.max(0.1, input.aspect ?? 1);
+  const padding = input.padding ?? 1.2;
+
+  const cx = (input.min.x + input.max.x + 1) / 2;
+  const cy = (input.min.y + input.max.y + 1) / 2;
+  const cz = (input.min.z + input.max.z + 1) / 2;
+  const sx = input.max.x - input.min.x + 1;
+  const sy = input.max.y - input.min.y + 1;
+  const sz = input.max.z - input.min.z + 1;
+  const radius = Math.max(0.5, 0.5 * Math.hypot(sx, sy, sz));
+
+  const dirRaw: Vec3 =
+    input.direction === undefined
+      ? PRESET_DIRECTION_VECTORS.isometric
+      : typeof input.direction === 'string'
+        ? PRESET_DIRECTION_VECTORS[input.direction]
+        : input.direction;
+  const dirLen = Math.hypot(dirRaw.x, dirRaw.y, dirRaw.z) || 1;
+  const ux = dirRaw.x / dirLen;
+  const uy = dirRaw.y / dirLen;
+  const uz = dirRaw.z / dirLen;
+
+  const vFovRad = (fov * Math.PI) / 180;
+  const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * aspect);
+  const halfMinFov = Math.max(0.05, Math.min(vFovRad / 2, hFovRad / 2));
+  const distance = Math.max(2, (radius / Math.sin(halfMinFov)) * padding);
+
+  return {
+    position: {
+      x: cx + ux * distance,
+      y: cy + uy * distance,
+      z: cz + uz * distance
+    },
+    target: { x: cx, y: cy, z: cz },
+    fov
+  };
+}
 
 export function applyViewportCanvasStyle(canvas: HTMLCanvasElement): void {
   canvas.style.display = 'block';
@@ -60,7 +126,7 @@ export class ThreeViewport implements ViewportApiAdapter {
   private readonly materialRegistry = new MaterialRegistry();
   private readonly cubeMeshManager = new CubeMeshManager(this.materialRegistry);
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(50, 1, 0.1, 500);
+  private readonly camera = new THREE.PerspectiveCamera(DEFAULT_CAMERA_FOV, 1, 0.1, 500);
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerNdc = new THREE.Vector2();
 
@@ -391,6 +457,10 @@ export class ThreeViewport implements ViewportApiAdapter {
     this.currentMaxSize = { ...size };
     this.rebuildBoundsBox();
 
+    if (this.camera.fov !== DEFAULT_CAMERA_FOV) {
+      this.camera.fov = DEFAULT_CAMERA_FOV;
+      this.camera.updateProjectionMatrix();
+    }
     const cx = size.x / 2;
     const cy = size.y / 2;
     const cz = size.z / 2;
@@ -706,11 +776,16 @@ export class ThreeViewport implements ViewportApiAdapter {
       );
     return {
       position: { x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z },
-      target: { x: target.x, y: target.y, z: target.z }
+      target: { x: target.x, y: target.y, z: target.z },
+      fov: this.camera.fov
     };
   }
 
-  setCameraState(state: CameraState): void {
+  setCameraState(state: SetCameraInput): void {
+    if (state.fov !== undefined && state.fov !== this.camera.fov) {
+      this.camera.fov = state.fov;
+      this.camera.updateProjectionMatrix();
+    }
     this.camera.position.set(state.position.x, state.position.y, state.position.z);
     if (this.controls) {
       this.controls.target.set(state.target.x, state.target.y, state.target.z);
@@ -753,7 +828,34 @@ export class ThreeViewport implements ViewportApiAdapter {
         break;
     }
 
-    this.setCameraState({ position, target });
+    this.setCameraState({ position, target, fov: DEFAULT_CAMERA_FOV });
+    return this.getCameraState();
+  }
+
+  frameBounds(options: FrameBoundsOptions): CameraState {
+    const aspect =
+      this.container.clientWidth > 0 && this.container.clientHeight > 0
+        ? this.container.clientWidth / this.container.clientHeight
+        : this.camera.aspect || 1;
+    const next = computeFrameBoundsCamera({
+      min: options.min,
+      max: options.max,
+      direction: options.direction,
+      padding: options.padding,
+      fov: this.camera.fov,
+      aspect
+    });
+    if (this.controls) {
+      const dist = Math.hypot(
+        next.position.x - next.target.x,
+        next.position.y - next.target.y,
+        next.position.z - next.target.z
+      );
+      if (dist > this.controls.maxDistance) {
+        this.controls.maxDistance = dist * 1.5;
+      }
+    }
+    this.setCameraState(next);
     return this.getCameraState();
   }
 

@@ -6,6 +6,7 @@ export const API_GUIDE_TOPICS = [
   'textures',
   'layers',
   'cubes',
+  'inspect',
   'history',
   'viewport',
   'io',
@@ -65,10 +66,11 @@ const GUIDE_ENTRIES: Readonly<Record<GuideTopic, GuideEntry>> = {
       '## Recommended AI Workflow',
       '1. Call `getCapabilities()` and `project.getInfo()` to check grid bounds and OPFS availability.',
       '2. Optionally call `project.create({ size, name, includeDefaultAsset: false, dimInactiveLayers: false })` (runs immediately without confirm dialogs).',
-      '3. Create categorized color-coded assets (`assets.create` / `assets.duplicate(id, patch)`) — textures are optional.',
-      '4. Wrap bulk placement inside `history.batch(() => { ... }, { label })` using `cubes.fillBox`, `cubes.fillHollowBox`, `cubes.drawLine`, `cubes.copyBox`, and `cubes.set`.',
-      '5. Move camera (`viewport.setCameraPreset(\'isometric\')`) and inspect via `await viewport.captureScreenshot({ background?, showAxes? })`.',
-      '6. Persist or export via `opfs.saveProject()`, `io.exportJson()`, or `io.exportGlb()`.',
+      '3. Create categorized color-coded assets (`assets.createBatch`, `assets.create`, `assets.duplicate(id, patch)`, `assets.ensureVariant`) using semantic `prismOrientation` presets when placing prisms.',
+      '4. Wrap bulk placement inside `history.batch(() => { ... }, { label })` using `cubes.fillBox` (including `pattern`), `cubes.fillHollowBox`, `cubes.drawLine`, `cubes.copyBox` / `cubes.moveBox` (including `mirror`/`rotateY`), and `cubes.set` (with optional `origin`/`mirror`/`rotateY`).',
+      '5. Run `inspect.checkIntegrity({ groundY: 0, anchorAxes, connectivity })` to verify zero floating clusters, zero unintended overlaps, and zero unused assets (`assets.pruneUnused()`).',
+      '6. Inspect multiple angles in one call via `await viewport.captureViews([...])` (with `preset`, `camera` + `fov`, or `frameBounds`; each captured view returns its applied `camera` for easy fine-tuning).',
+      '7. Persist or export via `opfs.saveProject()`, `io.exportJson()`, or `io.exportGlb()`.',
       '',
       '## Detailed Topics',
       `Call \`window.cubeEdit.getGuide(topic)\` with one of: ${API_GUIDE_TOPICS.map((t) => `\`${t}\``).join(', ')}.`
@@ -140,47 +142,51 @@ const GUIDE_ENTRIES: Readonly<Record<GuideTopic, GuideEntry>> = {
     markdown: [
       '# Assets API',
       '',
-      '- `assets.list()` / `assets.get(assetId)`',
-      '- `assets.create({ name, color?, opacity?, shape?, rotation?, keys?, select? })` → Returns full `AssetDto` with generated `id`.',
-      '- `assets.update(assetId, patch)` → Partial update (`name`, `color`, `opacity`, `shape`, `rotation`, `keys`).',
-      '- `assets.duplicate(assetId, patch?)` → Clones all properties (including texture refcount) right below the source asset in a single Undo step. Optional `patch` overrides `name`, `color`, `opacity`, `shape`, `rotation`, and/or `keys`.',
-      '- `assets.delete(assetId)` → Removes the asset and all cubes referencing it (Undoable).',
-      '- `assets.select(assetId)` → Selects the asset in the editor UI.',
+      '- `assets.list()` / `assets.get(assetId)` → Each `AssetDto` includes `cubeCount` (and alias `placedCount`) summed across all layers.',
+      '- `assets.create({ name, color?, opacity?, shape?, rotation?, prismOrientation?, keys?, select? })` → Returns full `AssetDto` with generated `id`.',
+      '- `assets.createBatch(items, { select? })` → Atomic pre-validated bulk creation from a keyed object `{ key: CreateAssetInput }` or array `[{ key?, ...CreateAssetInput }]` in a single Undo step (`history.batch()` compatible). Returns `{ assets: AssetDto[], byKey: Record<string, AssetDto> }`.',
+      '- `assets.update(assetId, patch)` → Partial update (`name`, `color`, `opacity`, `shape`, `rotation` or `prismOrientation`, `keys`). Returns `AssetDto`.',
+      '- `assets.duplicate(assetId, patch?)` → Clones all properties (including texture refcount) right below the source asset in a single Undo step. Optional `patch` overrides `name`, `color`, `opacity`, `shape`, `rotation` / `prismOrientation`, `keys`, and/or `select` (defaults to `true`; pass `select: false` to preserve `selectedAssetId`). Returns `AssetDto`.',
+      '- `assets.ensureVariant(baseAssetId, { shape?, rotation?, prismOrientation?, name?, select? })` → Reuses an existing asset matching identical material (`color`, `opacity`, `textureId`, `keys`) and target shape/rotation (`created: false`), or duplicates one in a single Undo step (`created: true`). Returns `{ asset: AssetDto, created: boolean }`.',
+      '- `assets.pruneUnused()` → Deletes all assets with `cubeCount === 0` across all layers in a single Undo step (`history.batch()` compatible). Returns `{ deletedCount, deletedAssetIds }`.',
+      '- `assets.delete(assetId)` → Removes the asset and all cubes referencing it (Undoable). Returns `{ deletedAssetId, removedCubeCount }`.',
+      '- `assets.select(assetId)` → Selects the asset in the editor UI. Returns `{ selectedAssetId }`.',
       '- `assets.setTexture(assetId, input | null)` → Async; see topic `textures`.',
       '',
-      '## Prism Base Orientation & Rotation Quick Reference',
+      '## Prism Base Orientation & `prismOrientation` Presets (12 Semantic Orientations)',
       'At rotation `{ x: 0, y: 0, z: 0 }`, a `prism` fits inside `[-0.5, +0.5]^3` with these 5 face normals:',
       '- Bottom cap: `(0, -1, 0)` (`-Y`), Top cap: `(0, +1, 0)` (`+Y`)',
       '- Back face: `(0, 0, -1)` (`-Z`), Left face: `(-1, 0, 0)` (`-X`)',
       '- Hypotenuse (sloped) face: `(+1/√2, 0, +1/√2)` (facing `+X, +Z`)',
       '',
-      'Common Euler `XYZ` degree presets (flat bottom `-Y` for ramps/roofs, or vertical wall corners):',
-      '| Intended Orientation | Hypotenuse Normal | `rotation` (`XYZ`) |',
-      '| --- | --- | --- |',
-      '| Vertical corner (back-left `-X, -Z` solid) | `(+X, +Z)` | `{ x: 0, y: 0, z: 0 }` |',
-      '| Vertical corner (front-left `-X, +Z` solid) | `(+X, -Z)` | `{ x: 0, y: 90, z: 0 }` |',
-      '| Vertical corner (front-right `+X, +Z` solid) | `(-X, -Z)` | `{ x: 0, y: 180, z: 0 }` |',
-      '| Vertical corner (back-right `+X, -Z` solid) | `(-X, +Z)` | `{ x: 0, y: 270, z: 0 }` |',
-      '| Roof / ramp sloping down toward `+Z` (high at `-Z`) | `(0, +Y, +Z)` | `{ x: 0, y: 0, z: 90 }` |',
-      '| Roof / ramp sloping down toward `-Z` (high at `+Z`) | `(0, +Y, -Z)` | `{ x: 0, y: 180, z: 90 }` |',
-      '| Roof / ramp sloping down toward `+X` (high at `-X`) | `(+X, +Y, 0)` | `{ x: 270, y: 0, z: 0 }` |',
-      '| Roof / ramp sloping down toward `-X` (high at `+X`) | `(-X, +Y, 0)` | `{ x: 90, y: 180, z: 0 }` |'
+      'Pass `prismOrientation` instead of `rotation` (mutually exclusive; requires `shape: "prism"`):',
+      '| `prismOrientation` | Intended Orientation | Hypotenuse Normal | `rotation` (`XYZ`) |',
+      '| --- | --- | --- | --- |',
+      '| `corner+x+z` | Vertical corner (`-X, -Z` solid) | `(+X, +Z)` | `{ x: 0, y: 0, z: 0 }` |',
+      '| `corner+x-z` | Vertical corner (`-X, +Z` solid) | `(+X, -Z)` | `{ x: 0, y: 90, z: 0 }` |',
+      '| `corner-x-z` | Vertical corner (`+X, +Z` solid) | `(-X, -Z)` | `{ x: 0, y: 180, z: 0 }` |',
+      '| `corner-x+z` | Vertical corner (`+X, -Z` solid) | `(-X, +Z)` | `{ x: 0, y: 270, z: 0 }` |',
+      '| `slope+z` | Roof / ramp sloping down toward `+Z` | `(0, +Y, +Z)` | `{ x: 0, y: 0, z: 90 }` |',
+      '| `slope-z` | Roof / ramp sloping down toward `-Z` | `(0, +Y, -Z)` | `{ x: 0, y: 180, z: 90 }` |',
+      '| `slope+x` | Roof / ramp sloping down toward `+X` | `(+X, +Y, 0)` | `{ x: 270, y: 0, z: 0 }` |',
+      '| `slope-x` | Roof / ramp sloping down toward `-X` | `(-X, +Y, 0)` | `{ x: 90, y: 180, z: 0 }` |',
+      '| `invertedSlope+z` | Overhang / eave sloping under toward `+Z` | `(0, -Y, +Z)` | `{ x: 0, y: 0, z: 270 }` |',
+      '| `invertedSlope-z` | Overhang / eave sloping under toward `-Z` | `(0, -Y, -Z)` | `{ x: 0, y: 180, z: 270 }` |',
+      '| `invertedSlope+x` | Overhang / eave sloping under toward `+X` | `(+X, -Y, 0)` | `{ x: 90, y: 0, z: 0 }` |',
+      '| `invertedSlope-x` | Overhang / eave sloping under toward `-X` | `(-X, -Y, 0)` | `{ x: 270, y: 180, z: 0 }` |'
     ].join('\n'),
     examples: [
       {
-        title: 'Create a sloped prism roof and duplicate opposite slope in one call',
+        title: 'Bulk-create palette with createBatch and prismOrientation',
         code: [
-          'const roofSouth = window.cubeEdit.assets.create({',
-          '  name: "Roof South",',
-          '  color: "#b85c38",',
-          '  shape: "prism",',
-          '  rotation: { x: 0, y: 0, z: 90 },',
-          '  keys: { key0: "structure", key1: "roof" }',
-          '});',
-          'const roofNorth = window.cubeEdit.assets.duplicate(roofSouth.data.id, {',
-          '  name: "Roof North",',
-          '  rotation: { x: 0, y: 180, z: 90 }',
-          '});'
+          'const res = window.cubeEdit.assets.createBatch({',
+          '  floor: { name: "Floor", color: "#cabfa9" },',
+          '  roofSouth: { name: "Roof South", color: "#b85c38", shape: "prism", prismOrientation: "slope+z" }',
+          '}, { select: false });',
+          'if (res.ok) {',
+          '  const { floor, roofSouth } = res.data.byKey;',
+          '  console.log(floor.id, roofSouth.id, res.data.assets.length);',
+          '}'
         ].join('\n')
       }
     ]
@@ -235,26 +241,47 @@ const GUIDE_ENTRIES: Readonly<Record<GuideTopic, GuideEntry>> = {
     markdown: [
       '# Cubes API',
       '',
-      '- `cubes.get({ layerId?, bounds?: { min, max }, assetId? })` → Pass `layerId: "all"` to query across all layers. Always filter on large maps to avoid huge payloads.',
-      '- `cubes.set({ layerId?, cubes: [{ x, y, z, assetId }, ...] })` → Atomic pre-validation; if any element is out of bounds or references a missing asset, nothing is modified.',
-      '- `cubes.remove({ layerId?, coords: [{ x, y, z }, ...] })`',
-      '- `cubes.fillBox({ layerId?, min, max, assetId })`',
-      '- `cubes.fillHollowBox({ layerId?, min, max, assetId, includeFloor?, includeCeiling? })` (defaults: `includeFloor: true`, `includeCeiling: false`)',
-      '- `cubes.drawLine({ layerId?, from, to, assetId })` → Deterministic 3D integer line inclusive of both endpoints (single Undo step).',
-      '- `cubes.copyBox({ sourceLayerId?, targetLayerId?, min, max, offset, skipEmpty? })` → Copies a box using a pre-read source snapshot (safe for overlapping regions and cross-layer copies; `skipEmpty` defaults to `true` so empty source cells preserve existing destination cubes; pass `skipEmpty: false` to clear them).',
-      '- `cubes.clearBox({ layerId?, min, max })`',
-      '- `cubes.clearLayer({ layerId? })`',
+      '- `cubes.get({ layerId?, bounds?: { min, max }, assetId? })` → Pass `layerId: "all"` to query across all layers. Always filter on large maps to avoid huge payloads. Returns `{ count, cubes: PlacedCubeDto[] }`.',
+      '- `cubes.set({ layerId?, cubes: [{ x, y, z, assetId }, ...], origin?, mirror?, rotateY?, autoCreateVariants? })` → Atomic pre-validation; optional `origin` (`{ x, y, z }`), `mirror` (`"x" | "z"`), `rotateY` (`0 | 90 | 180 | 270`), and `autoCreateVariants` (default `true`) apply local bounding-box `mirror` → `rotateY` + `origin` offset in a single Undo step. Returns `{ layerId, changedCount }`.',
+      '- `cubes.remove({ layerId?, coords: [{ x, y, z }, ...] })` → Returns `{ layerId, removedCount }`.',
+      '- `cubes.fillBox({ layerId?, min, max, assetId, pattern?, altAssetId? })` → Optional `pattern` (`"solid"` | `"checker"` | `"stripeX"` | `"stripeY"` | `"stripeZ"`, default `"solid"`) with `altAssetId` (required for non-solid patterns). Returns `{ layerId, changedCount }`.',
+      '- `cubes.fillHollowBox({ layerId?, min, max, assetId, includeFloor?, includeCeiling? })` (defaults: `includeFloor: true`, `includeCeiling: false`) → Returns `{ layerId, changedCount }`.',
+      '- `cubes.drawLine({ layerId?, from, to, assetId })` → Deterministic 3D integer line inclusive of both endpoints (single Undo step). Returns `{ layerId, changedCount, pointCount }`.',
+      '- `cubes.copyBox({ sourceLayerId?, targetLayerId?, min, max, offset, skipEmpty?, mirror?, rotateY?, autoCreateVariants? })` → Copies a box using a pre-read source snapshot (safe for overlapping regions and cross-layer copies; `skipEmpty` defaults to `true`; optional `mirror`: `"x" | "z"` and `rotateY`: `0 | 90 | 180 | 270` applied in `mirror` → `rotateY` order; `autoCreateVariants` defaults to `true` to reuse/create transformed `prism` variants automatically). Returns `{ sourceLayerId, targetLayerId, changedCount }`.',
+      '- `cubes.moveBox({ sourceLayerId?, targetLayerId?, min, max, offset, skipEmpty?, mirror?, rotateY?, autoCreateVariants? })` → Atomic move counterpart to `copyBox`: snapshots source box, clears vacated source cells, and places transformed cells at `offset` in a single Undo step (safe for overlaps and cross-layer moves). Returns `{ sourceLayerId, targetLayerId, movedCount, changedCount }`.',
+      '- `cubes.clearBox({ layerId?, min, max })` → Returns `{ layerId, removedCount }`.',
+      '- `cubes.clearLayer({ layerId? })` → Returns `{ layerId, removedCount }`.',
       '',
       'When `layerId` is omitted, the active layer is used. When `layerId` is explicitly specified, writing to inactive or hidden layers is permitted.'
     ].join('\n'),
     examples: [
       {
-        title: 'Fill ground, draw a diagonal beam, and copy a window box',
+        title: 'Fill patterned ground, place rotated local furniture, and move a box',
         code: [
-          'window.cubeEdit.cubes.fillBox({ min: { x: 0, y: 0, z: 0 }, max: { x: 15, y: 0, z: 15 }, assetId: groundId });',
-          'window.cubeEdit.cubes.drawLine({ from: { x: 1, y: 1, z: 1 }, to: { x: 6, y: 4, z: 6 }, assetId: beamId });',
-          'window.cubeEdit.cubes.copyBox({ min: { x: 1, y: 1, z: 0 }, max: { x: 3, y: 3, z: 0 }, offset: { x: 5, y: 0, z: 0 } });'
+          'window.cubeEdit.cubes.fillBox({ min: { x: 0, y: 0, z: 0 }, max: { x: 15, y: 0, z: 15 }, assetId: groundA, pattern: "checker", altAssetId: groundB });',
+          'window.cubeEdit.cubes.set({ origin: { x: 4, y: 1, z: 3 }, rotateY: 90, cubes: [{ x: 0, y: 0, z: 0, assetId: lampId }, { x: 1, y: 0, z: 0, assetId: baseId }] });',
+          'window.cubeEdit.cubes.moveBox({ min: { x: 4, y: 1, z: 3 }, max: { x: 5, y: 2, z: 4 }, offset: { x: 2, y: 0, z: 0 }, rotateY: 90 });'
         ].join('\n')
+      }
+    ]
+  },
+  inspect: {
+    title: 'Inspect & Integrity Diagnostics API (`window.cubeEdit.inspect`)',
+    summary: 'Read-only structural integrity checks for floating clusters, cross-layer overlaps, unused assets, and bounds.',
+    markdown: [
+      '# Inspect API',
+      '',
+      '- `inspect.checkIntegrity({ groundY?, anchorAxes?, checkLayerOverlaps?, connectivity? })` → Read-only diagnostics:',
+      '  - `groundY`: Integer ground plane Y coordinate (default `0`, within `0..maxSize.y - 1`).',
+      '  - `anchorAxes`: Optional array of boundary walls (`"minX" | "maxX" | "minZ" | "maxZ"`, default `[]`) treated as structural anchors in addition to `y === groundY` (useful for 2-wall cutaway rooms with wall-mounted fixtures or ceiling beams).',
+      '  - `checkLayerOverlaps`: Boolean (default `true`) to detect identical `(x, y, z)` coordinates occupied on multiple layers.',
+      '  - `connectivity`: Neighborhood adjacency mode `6 | 18 | 26` (default `6`: face-only; `18`: face + edge for planar diagonals; `26`: face + edge + vertex for 3D `drawLine` diagonals).',
+      '  - Returns `{ isClean, floatingClusters: [{ cubeCount, coords, bounds }], layerOverlaps: [{ coord, layerIds }], unusedAssetIds, bounds: { all, byLayer } }`.'
+    ].join('\n'),
+    examples: [
+      {
+        title: 'Verify a 2-wall cutaway room has zero floating blocks, overlaps, or unused assets',
+        code: 'const report = window.cubeEdit.inspect.checkIntegrity({ groundY: 0, anchorAxes: ["minX", "minZ"] });\nconsole.log(report.data);'
       }
     ]
   },
@@ -287,24 +314,31 @@ const GUIDE_ENTRIES: Readonly<Record<GuideTopic, GuideEntry>> = {
     markdown: [
       '# Viewport API',
       '',
-      '- `viewport.getCamera()` → `{ position: { x, y, z }, target: { x, y, z } }`.',
-      '- `viewport.setCamera({ position, target })` → Moves immediately without damping delay.',
-      '- `viewport.setCameraPreset(preset)` → Moves camera to look toward project center `(maxX/2, maxY/2, maxZ/2)` from:',
+      '- `viewport.getCamera()` → `{ position: { x, y, z }, target: { x, y, z }, fov }`.',
+      '- `viewport.setCamera({ position, target, fov? })` → Moves immediately without damping delay (`fov` optional finite number in `15..120`, default `50`).',
+      '- `viewport.setCameraPreset(preset)` → Resets `fov` to default `50` and moves camera to look toward project center `(maxX/2, maxY/2, maxZ/2)` from:',
       '  - `isometric`: `(+X, +Y, +Z)` looking toward center (`x = 0` is back-left wall, `z = 0` is back-right wall)',
       '  - `front`: `+Z` looking toward `-Z` (`x = 0` is screen left)',
       '  - `back`: `-Z` looking toward `+Z`',
       '  - `left`: `-X` looking toward `+X`',
       '  - `right`: `+X` looking toward `-X`',
       '  - `top`: `+Y` looking straight down `-Y` (slight `+Z` offset so `-Z` is screen up)',
-      '- `await viewport.captureScreenshot({ width?, height?, includeGrid?, background?, showAxes? })` → Flushes pending render and returns PNG Data URL (`width`/`height` integers `64..2048`, default `512`; `includeGrid` default `false`; `background` optional `#rrggbb` or `"transparent"`; `showAxes` default `false` draws RGB world-origin `(0, 0, 0)` axes: X=red, Y=green, Z=blue).',
+      '- `viewport.frameBounds({ min, max, direction?, padding? })` → Moves camera immediately to frame the bounding box `[min, max + 1]` within current FOV and aspect (`direction` preset or non-zero `{x,y,z}`, default `"isometric"`; `padding` positive finite number, default `1.2`).',
+      '- `await viewport.captureScreenshot({ width?, height?, includeGrid?, background?, showAxes? })` → Flushes pending render and returns `{ dataUrl, width, height }` (`width`/`height` integers `64..2048`, default `512`; `includeGrid` default `false`; `background` optional `#rrggbb` or `"transparent"`; `showAxes` default `false` draws RGB world-origin `(0, 0, 0)` axes: X=red, Y=green, Z=blue).',
+      '- `await viewport.captureViews(views, { restoreCamera? })` → Captures up to `12` views in one call (each view specifies unique `name`, exactly one of `preset` / `camera` / `frameBounds`, plus screenshot options). Each view is evaluated independently without inheriting FOV changes from earlier views (`camera` without `fov` and `frameBounds` use the initial camera FOV; `preset` resets to `50`). Returns `{ views: [{ name, dataUrl, width, height, camera: { position, target, fov } }] }`. `restoreCamera` defaults to `true` and restores original camera state on both success and failure. Disallowed inside `history.batch()`.',
       '- Returns `VIEWPORT_UNAVAILABLE` if the 3D viewport is not mounted or rendering is unavailable.'
     ].join('\n'),
     examples: [
       {
-        title: 'Switch to isometric view and capture PNG with white background and axes',
+        title: 'Capture multiple angles in one call and inspect applied camera coordinates',
         code: [
-          'window.cubeEdit.viewport.setCameraPreset("isometric");',
-          'const shot = await window.cubeEdit.viewport.captureScreenshot({ width: 512, height: 512, includeGrid: false, background: "#ffffff", showAxes: true });'
+          'const res = await window.cubeEdit.viewport.captureViews([',
+          '  { name: "iso", preset: "isometric", width: 1024, height: 768 },',
+          '  { name: "desk", frameBounds: { min: { x: 1, y: 0, z: 1 }, max: { x: 9, y: 6, z: 6 } }, width: 1024, height: 768 }',
+          ']);',
+          'if (res.ok) {',
+          '  for (const v of res.data.views) console.log(v.name, v.camera, v.dataUrl.slice(0, 32));',
+          '}'
         ].join('\n')
       }
     ]

@@ -1,6 +1,6 @@
 # Output contract (mk-devteam-lite)
 
-Keep `docs/reverse/` **minimal and directly promotable to `docs/design/`**. Follow the language setting in `AGENTS.md` (`## Language`) or explicit user instructions (default: English).
+Keep `docs/reverse/` **minimal and directly promotable to `docs/design/`**. Follow the doc language setting in `AGENTS.md` (`## Language`) or explicit user instructions (default: English).
 
 Do not generate code walkthroughs, type definitions, pseudocode, or duplicate `inventory`/`evidence`/`changes` sprawl unless the repository size genuinely requires splitting them.
 

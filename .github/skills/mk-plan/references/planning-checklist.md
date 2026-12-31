@@ -30,3 +30,14 @@ Use this checklist to detect hidden effort/cost omissions, optimism bias, and sc
 - **Feeding Buffers:** Place before merge points where high-uncertainty side tracks (e.g., external API integration, data migration, vendor deliverables) join the critical path.
 - **Risk-Linked Contingency:** Size separately for discrete high-impact risks (e.g., app store rejection cycle +5–10 business days, legacy schema mismatch +1–2 weeks) with explicit trigger conditions rather than blending into baseline tasks.
 - **Rule of Thumb:** State the rationale for every buffer percentage/duration so leadership sees *what risk it buys down* instead of cutting it arbitrarily.
+
+## 5. Report Structure (`mk-plan` Output Format)
+
+Include sections relevant to the request (localize headings to match the output language):
+
+1. **Executive Verdict & Feasibility Summary:** Realistic vs proposed effort/cost/date gap, overall confidence, and top 3 schedule/budget threats.
+2. **Estimate Audit: Missing Items & Optimism Bias:** Table (`Severity | Category (Omission / Optimism Bias / Cost Gap) | Finding & Evidence | Impact on Effort/Cost/Schedule | Recommended Adjustment`).
+3. **WBS & Dependency Table:** Table (`ID | Phase / Deliverable | Role | Effort | Duration | Predecessors / External Wait | Exit Criteria`).
+4. **Master Schedule, Milestones & Critical Path:** Milestone table (`M1`..`Mn` with target timing and Go/No-Go criteria), critical/near-critical path analysis, and optional concise Mermaid diagram.
+5. **Buffer & Contingency Design:** Project Buffer, Feeding Buffers, and Risk-Linked Contingency with sizing rationale and trigger rules.
+6. **Tradeoff Options & Open Confirmations:** Concrete scope/staffing/date tradeoffs if tight, plus assumptions and stakeholder decisions needed.

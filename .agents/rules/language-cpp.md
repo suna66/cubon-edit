@@ -1,6 +1,6 @@
 ---
 trigger: glob
-globs: "**/*.cpp, **/*.cc, **/*.cxx, **/*.hpp, **/*.hh, **/*.hxx, **/*.ipp, **/*.tpp"
+globs: "**/*.cpp, **/*.cc, **/*.cxx, **/*.h, **/*.hpp, **/*.hh, **/*.hxx, **/*.ipp, **/*.tpp"
 description: "C++ coding standards, RAII ownership, and safety guardrails"
 ---
 

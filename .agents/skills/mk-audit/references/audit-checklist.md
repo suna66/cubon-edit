@@ -55,3 +55,13 @@ Use this checklist to catch subtle implementation omissions and missing defensiv
 - Off-by-one errors on limits, quotas, pagination offsets, or expiration timestamps (`now > expiresAt` vs `now >= expiresAt`).
 - Unchecked external API/DB/queue failures (swallowed exceptions `catch {}`, missing response schema validation, missing timeouts).
 - Missing test coverage for negative/boundary cases: confirm whether tests actually verify the failure/rejection paths, not just happy paths.
+
+## 3. Report Structure (`mk-audit` Output Format)
+
+Localize headings to match the output language:
+
+1. **Audit Executive Summary:** Coverage `mapped / applicable`, counts by status (`Implemented (static)` / `Partially Implemented` / `Missing` / `Diverged` / `Stale` / `Ambiguous` / `Unverified`), total **Check-Logic Gaps**, and top release blockers.
+2. **Missing Implementations, Spec Divergences & Stale Behavior:** Ordered `Critical` → `Low`; each item includes: `AUD-XX` | Severity | Confidence | Status | Spec Ref (`path:section`) | Code Ref / Searched Scope | Gap Details & Impact | Recommended Fix.
+3. **Check-Logic & Guard Audit (Focused Findings):** Grouped by the 6 categories above, explicitly noting `Spec-Explicit` vs `Implicit Guard Gap`.
+4. **Full Requirement Traceability Matrix:** Table (`Audit ID | Spec Source | Requirement / Rule Summary | Status | Evidence Strength (Direct/Indirect/Unverified) | Code Evidence | Test Coverage Note`).
+5. **Scope Coverage, Spec Ambiguities & Unverified Areas:** Inspected docs/code paths, uninspected areas, and contradictory/underspecified points in the design docs.

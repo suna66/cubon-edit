@@ -39,3 +39,14 @@ Check whether the brief explicitly defines or silently assumes each dimension:
 - **Team & Delivery Constraints:** Confirmed headcount, skill gaps/ramp-up time, part-time allocations, single-point-of-failure specialists, external vendor boundaries.
 - **Budget & Running Cost:** Initial build cap vs ongoing cloud/SaaS/API usage costs (e.g., per-seat, per-MAU, per-token, egress fees).
 - **Operations & Handover:** Who handles L1/L2/L3 support, 24/7 vs business-hours on-call, monitoring/alerting ownership, deliverable documentation expectations.
+
+## 5. Report Structure (`mk-research` Output Format)
+
+Localize headings to match the output language:
+
+1. **Executive Summary & Top Go/No-Go Risks:** 3–7 highest-impact findings affecting feasibility, schedule, or cost.
+2. **Benchmark, Alternatives & Comparable Precedents:** Patterns, pitfalls, basis/confidence, and comparison matrix when comparing options (`Option | Compatibility | Maintainability | Cost / Performance | Security & Compliance | Migration & Lead-Time Risk`).
+3. **Legal, Regulatory & Security Landscape:** Table (`Area | Requirement / Risk | Applicability | Impact | Status (Verified / Needs Expert Review) | Source`).
+4. **External Lead Times & Critical Dependencies:** Table (`External Dependency | Owner | Typical / Verified Lead Time | Blocking Phase | Earliest Start Trigger | Mitigation`).
+5. **Assumptions & Constraints Register:** Confirmed Constraints (with source) + Implicit/Unverified Assumptions table (`ID ASM-01 | Assumption | Risk if False | Validation Owner / Method`).
+6. **Prioritized Pre-Kickoff Actions & Open Questions:** Ordered by urgency (highlighting long-lead items and inputs for `mk-plan` or requirements definition).

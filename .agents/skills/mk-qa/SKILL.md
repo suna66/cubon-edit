@@ -10,7 +10,7 @@ Create or update **optional, lightweight** acceptance/regression test cases in `
 
 ## Hard boundaries
 
-- Follow the language setting in `AGENTS.md` (`## Language`) or explicit user instructions (default: English) for both responses and `docs/qa/` content.
+- Follow `AGENTS.md` (`## Language`) or explicit user instructions; otherwise match the user's request language for conversation (fallback: English) and default to English for `docs/qa/` content.
 - **Design before code:** Base cases on `docs/design/<feature>.md` contracts/AC (and active `docs/spec/<slug>.md` scope), **not** on implementation code behavior. Flag contradictions instead of normalizing bugs.
 - **No execution / no test code:** Never run apps/tests/APIs or generate persistent automated test scripts.
 - **Write scope:** Only edit `docs/qa/<feature>.md` (and optionally fill in `target_qa:` on the active `docs/spec/<slug>.md`). Never edit source code, `docs/design/`, request ticket prose, or Git state (`git commit`/`push`).
