@@ -5,7 +5,11 @@ import {
   buildPrismMeshData,
   buildUnitCubeMeshData,
   computeCellTransformMatrix,
-  degreesToRadians
+  degreesToRadians,
+  PRISM_ORIENTATIONS,
+  resolvePrismOrientation,
+  transformPrismRotation,
+  type PrismOrientation
 } from '../src/viewport/geometry-factory.ts';
 
 describe('geometry-factory (CHG-0007, ADR-0006)', () => {
@@ -119,6 +123,73 @@ describe('geometry-factory (CHG-0007, ADR-0006)', () => {
       expect(actual.x).toBeCloseTo(c.expectedHyp[0], 5);
       expect(actual.y).toBeCloseTo(c.expectedHyp[1], 5);
       expect(actual.z).toBeCloseTo(c.expectedHyp[2], 5);
+    }
+  });
+
+  it('resolves all 12 semantic prismOrientation presets to exact outward hypotenuse normals', () => {
+    const S = Math.SQRT1_2;
+    const baseHyp = new THREE.Vector3(S, 0, S);
+    const expected: Record<PrismOrientation, readonly [number, number, number]> = {
+      'corner+x+z': [S, 0, S],
+      'corner+x-z': [S, 0, -S],
+      'corner-x-z': [-S, 0, -S],
+      'corner-x+z': [-S, 0, S],
+      'slope+z': [0, S, S],
+      'slope-z': [0, S, -S],
+      'slope+x': [S, S, 0],
+      'slope-x': [-S, S, 0],
+      'invertedSlope+z': [0, -S, S],
+      'invertedSlope-z': [0, -S, -S],
+      'invertedSlope+x': [S, -S, 0],
+      'invertedSlope-x': [-S, -S, 0]
+    };
+
+    expect(PRISM_ORIENTATIONS).toHaveLength(12);
+    for (const orientation of PRISM_ORIENTATIONS) {
+      const rot = resolvePrismOrientation(orientation);
+      const m = new THREE.Matrix4().fromArray(computeCellTransformMatrix({ x: 0, y: 0, z: 0 }, rot));
+      const rotOnly = new THREE.Matrix3().setFromMatrix4(m);
+      const actual = baseHyp.clone().applyMatrix3(rotOnly);
+      const exp = expected[orientation];
+      expect(actual.x).toBeCloseTo(exp[0], 5);
+      expect(actual.y).toBeCloseTo(exp[1], 5);
+      expect(actual.z).toBeCloseTo(exp[2], 5);
+    }
+  });
+
+  it('transforms prism rotations accurately under mirror x/z and rotateY 0/90/180/270', () => {
+    const S = Math.SQRT1_2;
+    const baseHyp = new THREE.Vector3(S, 0, S);
+    const getHyp = (rot: { x: 0 | 90 | 180 | 270; y: 0 | 90 | 180 | 270; z: 0 | 90 | 180 | 270 }) => {
+      const m = new THREE.Matrix4().fromArray(computeCellTransformMatrix({ x: 0, y: 0, z: 0 }, rot));
+      return baseHyp.clone().applyMatrix3(new THREE.Matrix3().setFromMatrix4(m));
+    };
+
+    for (const orientation of PRISM_ORIENTATIONS) {
+      const srcRot = resolvePrismOrientation(orientation);
+      const srcHyp = getHyp(srcRot);
+      for (const mirror of [undefined, 'x', 'z'] as const) {
+        for (const rotateY of [0, 90, 180, 270] as const) {
+          const dstRot = transformPrismRotation(srcRot, { mirror, rotateY });
+          const dstHyp = getHyp(dstRot);
+
+          // Manually mirror then rotateY the hypotenuse normal
+          let nx = srcHyp.x;
+          const ny = srcHyp.y;
+          let nz = srcHyp.z;
+          if (mirror === 'x') nx = -nx;
+          if (mirror === 'z') nz = -nz;
+          const rad = degreesToRadians(rotateY);
+          const cos = Math.cos(rad);
+          const sin = Math.sin(rad);
+          const expX = nx * cos + nz * sin;
+          const expZ = -nx * sin + nz * cos;
+
+          expect(dstHyp.x).toBeCloseTo(expX, 5);
+          expect(dstHyp.y).toBeCloseTo(ny, 5);
+          expect(dstHyp.z).toBeCloseTo(expZ, 5);
+        }
+      }
     }
   });
 });

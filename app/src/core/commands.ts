@@ -154,17 +154,20 @@ export class DuplicateAssetCommand implements EditorCommand {
   private readonly assetSnapshot: CubeAsset;
   private readonly insertIndex: number;
   private readonly prevSelectedAssetId: AssetId | null;
+  private readonly selectAfter: boolean;
   private readonly textureManager: TextureAssetManager;
 
   constructor(
     asset: CubeAsset,
     insertIndex: number,
     prevSelectedAssetId: AssetId | null,
-    textureManager: TextureAssetManager
+    textureManager: TextureAssetManager,
+    selectAfter: boolean = true
   ) {
     this.assetSnapshot = cloneCubeAsset(asset);
     this.insertIndex = insertIndex;
     this.prevSelectedAssetId = prevSelectedAssetId;
+    this.selectAfter = selectAfter;
     this.textureManager = textureManager;
     this.textureManager.retain(this.assetSnapshot.texture);
   }
@@ -180,7 +183,7 @@ export class DuplicateAssetCommand implements EditorCommand {
       assetsChanged: true,
       materialChangedAssetIds: [asset.id],
       removedAssetIds: [],
-      selectedAssetId: asset.id
+      selectedAssetId: this.selectAfter ? asset.id : this.prevSelectedAssetId
     };
   }
 

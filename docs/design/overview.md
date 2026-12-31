@@ -23,7 +23,7 @@
 - **3D 描画:** Three.js `WebGPURenderer` 優先・非対応環境では WebGL2 自動フォールバック（双方不可時はエラーバナー表示）。
 - **ローカル永続化:** ブラウザ OPFS（`navigator.storage.getDirectory()`）。非対応環境では保存系のみ無効化し、新規作成および JSON / GLB 入出力を継続利用可能とする。
 - **ファイル入出力:** File / Blob / ObjectURL / Canvas 2D によるテクスチャ読込、JSON / GLB ダウンロード、64×64 サムネイルおよびスクリーンショット生成。
-- **外部操作ファサード:** `window.cubeEdit`（v1.1.0）によるダイアログなしのプログラマティック操作。
+- **外部操作ファサード:** `window.cubeEdit`（v1.3.0）によるダイアログなしのプログラマティック操作。
 - **ホスティング:** Cloudflare Workers Static Assets（SPA フォールバック配信）。
 
 ## 主要データフロー

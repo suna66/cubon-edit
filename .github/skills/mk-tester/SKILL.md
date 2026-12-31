@@ -10,7 +10,7 @@ Execute existing `docs/qa/<feature>.md` cases in the current session. **Do not c
 
 ## Boundaries & safety gate
 
-- Follow the language setting in `AGENTS.md` (`## Language`) or explicit user instructions (default: English).
+- Follow `AGENTS.md` (`## Language`) or explicit user instructions; otherwise match the user's request language (fallback: English).
 - **Read-only toward project artifacts:** Never edit source code, automated tests, `docs/design/`, `docs/spec/`, `docs/qa/<feature>.md`, or Git history (the only permitted repo edit is appending `/.runner/` to `.gitignore` after explicit user approval).
 - **Allowed writes only:** Ephemeral details/logs/screenshots/one-run scripts inside `.runner/<run-id>/` (UTC timestamp, e.g., `20261222T094500Z`). If `.runner/` is missing from `.gitignore`, ask before appending `/.runner/`. If not approved, do not leave unignored files in the repo—report results in chat only (or mark cases requiring local artifact capture as `BLOCKED`).
 - **Safety gate:** Ordinary checks on an explicitly authorized disposable test environment may proceed. Require **explicit approval** before targeting production/unknown environments, running destructive/costly actions, sending external notifications, or affecting real users.

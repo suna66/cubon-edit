@@ -1,0 +1,23 @@
+{
+    "mcpServers": {
+        "md-analysis": {
+            "type": "stdio",
+            "command": "uv",
+            "args": [
+                "run",
+                "--project",
+                ".mcp/md-analysis",
+                "markdown-analysis-mcp",
+                "--root",
+                ".",
+                "--config",
+                ".mcp/md-analysis/config.yaml"
+            ]
+        },
+        "web-search": {
+            "type": "stdio",
+            "command": "uv",
+            "args": ["run", "--script", ".mcp/web-search/web_search_mcp.py"]
+        }
+    }
+}

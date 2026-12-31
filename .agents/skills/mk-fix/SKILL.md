@@ -12,7 +12,7 @@ Localized defects with an obvious root cause and no spec/design impact should go
 
 ## Boundaries & approval gate
 
-- Follow the language setting in `AGENTS.md` (`## Language`) or explicit user instructions (default: English).
+- Follow `AGENTS.md` (`## Language`) or explicit user instructions; otherwise match the user's request language (fallback: English).
 - **Read-only until approved:** Never edit any project files (app code, tests, `AGENTS.md`, `docs/design/`, `docs/spec/`, `docs/qa/`, `docs/reverse/`) or Git state during investigation/planning.
 - **Mandatory approval gate:** Even if asked to "fix it", present the root-cause evidence, impact, and minimal fix plan first, and wait for **explicit subsequent approval** before handing off to `mk-implement`. For **low-risk, confirmed** defects (localized code; no DB, auth, public API, infra/cloud, or data-loss impact), present the evidence and fix plan as one concise message with a single approval prompt to proceed straight into `mk-implement`.
 - Separate **observed facts**, **hypotheses**, and **confirmed causes**. Never present guesses as proven, and never claim a reproduction ran unless you observed it.
@@ -22,7 +22,7 @@ Localized defects with an obvious root cause and no spec/design impact should go
 
 1. **Characterize:** Capture symptoms, expected vs actual behavior, frequency, environment, repro steps, and any `mk-tester` evidence (`.runner/<run-id>/` when present).
 2. **Check intent:** Read relevant `docs/design/<feature>.md` (and `AGENTS.md`). If current behavior matches the contract, classify as `Not a bug` (propose `mk-spec` only if a spec change is desired).
-3. **Investigate safely:** Track competing hypotheses, run safe local read-only checks or minimal repro steps, and classify cause confidence as `Confirmed`, `Probable`, `Unconfirmed`, or `Not a bug`.
+3. **Investigate safely:** Track competing hypotheses, run safe local read-only checks or minimal repro steps (when `../_shared/scripts/run_checks.py` is available, prefer it to keep noisy failure/test output compact), and classify cause confidence as `Confirmed`, `Probable`, `Unconfirmed`, or `Not a bug`.
 4. **Plan & route (output in chat):** Present:
    - Cause summary & evidence (`path:line`, repro output)
    - Minimal fix plan, affected files, and regression/compatibility risks

@@ -596,6 +596,7 @@ export class EditorStore {
       Omit<AssetPatch, 'texture' | 'keys' | 'rotation'> & {
         readonly keys?: Partial<CubeAssetKeys>;
         readonly rotation?: Partial<AssetRotation>;
+        readonly select?: boolean;
       }
     >
   ): AssetId | null {
@@ -637,7 +638,8 @@ export class EditorStore {
       duplicated,
       insertIndex,
       this.selectedAssetId,
-      this.textureManager
+      this.textureManager,
+      patch?.select ?? true
     );
     this.executeCommand(cmd);
     return duplicated.id;
